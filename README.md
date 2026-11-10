@@ -1,29 +1,28 @@
-# 灵伴原始测试版
+# 灵伴 0.2 · 叶间绘本
 
-2026-11-08 制作，依据项目《灵伴-初版PRD.md》v0.1。当前先验证互动、培养、事件与回访循环。
+这是从原版提交 786f87a 建立的开发工作树。B 方向已由委托人确认。Windows 试玩包位于上一级项目的 builds/lingban-test-0.2/，双击 Lingban.exe。先读随包的《开始试玩.txt》。
 
-## 开始试玩
+## 工程入口
 
-在 ../builds/lingban-test-0.1/ 文件夹双击 Lingban.exe。运行文件夹需有写入权限，存档保存在该文件夹的“灵伴存档”目录。
+| 文件 | 负责的部分 |
+|---|---|
+| project.godot、main.tscn、main.gd | 启动、交互、手记、窄屏布局与游戏循环 |
+| garden.gd | 意向、共同经历、发起方式、地块前后状态和离线规则 |
+| state.gd | 原版数据兼容、进度读写、双份存档和恢复 |
+| world.gd、companion.gd | 纸景、独立绘制的角色与物件、可见动作 |
+| art/ | 花园与小屋背景、素材来源 |
+| check.gd | 原版回归、花园对照、实际窗口和打包资源检查 |
+| pack.gd、Launcher.cs | Godot 资源包与 Windows 入口 |
 
-1. 给灵伴起名、选色。
-2. 在相处页摸头、喂养，完成五次追光球尝试。鼠标点击“接住”或按空格。
-3. 在成长页确认一项兴趣，也可以在对话中提出候选，再逐项确认。
-4. 在世界页选择花园、工坊或自主出行。等待约 30 秒，或主动推进一个游戏时段。
-5. 看归来分享与手记。满足三个成长条件后预览并确认外形，也可切换上一外形。
-6. 关闭再打开检查进度。外出时退出，重开会按时长推进，单次最多三段见闻。
-7. 用左侧“记下试玩反馈”保留感受。文件仅保存在本机，稍后可以交给工作者继续调整。
+## 运行与检查
 
-## 本版约定
+在此目录运行项目内的 Godot 引擎。命令带上 -- --qa 时只写 qa/ 内的隔离目录。
 
-固定视角的 3D 几何角色与场景是本轮制作选择，供判断角色、节奏和交互。外出间隔暂设为 30 秒。系统居民明确标识，提供花园、工坊、广场三类事件。对话采用可追溯的本地规则回应。真实在线 AI 和真实玩家共同生活的接入仍待后续实现。
+```powershell
+& '..\tools\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe' --path . -- --qa
+& '..\tools\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe' --headless --path . --script check.gd -- --qa --live-clock
+& '..\tools\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe' --headless --path . --script pack.gd -- --staging
+& '..\tools\godot\4.7.2\Godot_v4.7.2-stable_win64_console.exe' --path . --main-pack 'qa\staging\Lingban.pck' --script check.gd -- --qa --live-clock
+```
 
-Windows x64 可运行目录使用 Godot 4.7.2 官方引擎和本项目游戏资源。随包附 GODOT-LICENSES.txt。当前为便携试玩目录，运行时无需另行安装 Godot。建议完整解压后使用，保留 Lingban.exe、Lingban.pck 和 bin 目录的相对位置。
-
-## 检查与构建
-
-项目内 tools/godot/4.7.2 保存本轮核验的官方引擎。执行 Godot 的 --headless --path prototype --script check.gd -- --qa 可检查状态和正常界面的按钮流程。带图形界面执行同一脚本可保存真实渲染截图。测试数据位于 qa/，与正式试玩数据分开。
-
-pack.gd 用 PCKPacker 打包游戏逻辑。Launcher.cs 用 Windows 自带 .NET Framework 编译器构建桌面启动程序，限制同一文件夹同时运行一个游戏实例。bin/LingbanRuntime.exe 为经过散列校验的官方引擎副本。
-
-源码只在本地留存。源码仓库排除测试数据、生成缓存及运行存档。图形、角色和场景由本项目代码生成。检查记录见项目 reports/原始测试版自检-2026-11-08.md。
+--staging 把打包结果放到 qa/staging/。正式输出为上一级 builds/lingban-test-0.2/。打包器会在目的地已有 Lingban.pck 时停止。Windows 启动程序使用系统 .NET Framework 的编译器；运行目录还需同版官方 Godot 运行时与许可文件。完整记录见项目 reports/。

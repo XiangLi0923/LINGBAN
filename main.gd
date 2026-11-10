@@ -1,108 +1,112 @@
 extends Node
 
 const State = preload("res://state.gd")
+const Garden = preload("res://garden.gd")
 const World = preload("res://world.gd")
+const COLORS = ["#90baa7", "#8ab9c7", "#ddad8a", "#b9aacb", "#d4c680"]
+const INK = Color("41372a")
+const MUTED = Color("67563e")
+const PAPER = Color("faf2dc")
+const LINE = Color("b5a37b")
 var game = State.new()
-var world: Node3D
+var world: Control
 var ui: Dictionary = {}
 var save_folder = ""
+var legacy_hint = ""
+var view = "home"
+var selected = "wild"
 var qa_mode = false
-var speech: Label
-var status: Label
-var pages: Dictionary = {}
-var confirmation: ConfirmationDialog
-var confirm_action: Callable
-var create_panel: PanelContainer
-var pending_candidates: Array = []
-var mini: Window
+var manual_time = -1.0
+var clock_accum = 0.0
+var mini: AcceptDialog
 var mini_active = false
 var mini_phase = 0.0
 var mini_value = 0.5
 var mini_attempts = 0
 var mini_hits = 0
-var mini_bar: ProgressBar
-var mini_label: Label
-var pulse = 0.0
-var last_second = -1
-var ink = Color("29463e")
-var muted = Color("698078")
+var title_font: Font
 
 func _ready() -> void:
 	qa_mode = "--qa" in OS.get_cmdline_user_args()
-	save_folder = OS.get_executable_path().get_base_dir().path_join("灵伴存档")
-	var launcher_save_folder = OS.get_environment("LINGBAN_DATA_PATH")
-	if not launcher_save_folder.is_empty():
-		save_folder = launcher_save_folder
+	save_folder = OS.get_environment("LINGBAN_DATA_PATH")
+	if save_folder.is_empty():
+		save_folder = ProjectSettings.globalize_path("user://灵伴存档")
+	legacy_hint = OS.get_environment("LINGBAN_LEGACY_PATH")
 	if qa_mode:
-		save_folder = ProjectSettings.globalize_path("res://qa/run-%s" % str(Time.get_unix_time_from_system()).replace(".", "-"))
+		save_folder = ProjectSettings.globalize_path("res://qa/run-%d" % Time.get_ticks_usec())
+		legacy_hint = ""
 	game.load_from(save_folder)
-	var snapshot = game.data.duplicate(true)
-	var advanced = game.reconcile(Time.get_unix_time_from_system())
-	if advanced > 0 and not game.save_to(save_folder):
-		game.data = snapshot
-		game.load_notice = "离线进度暂时未能保存，请检查存档文件夹的写入权限。"
-	world = World.new()
-	add_child(world)
-	world.touched.connect(func(): _act("pet"))
-	_build_ui()
-	_refresh()
-	if not game.data.created:
-		_show_creation()
-	elif advanced > 0:
-		_say("回来啦！" + game.describe(game.data.events.back()))
-		world.react()
+	_build()
 	if not game.load_notice.is_empty():
 		_say(game.load_notice)
-	get_tree().auto_accept_quit = true
+	_advance(_now(), true)
+	if game.data.created:
+		_welcome()
+	_refresh()
 
-func _theme() -> Theme:
+func _now() -> float:
+	return manual_time if manual_time >= 0.0 else Time.get_unix_time_from_system()
+
+func _skin() -> Theme:
 	var theme = Theme.new()
-	var font = SystemFont.new()
-	font.font_names = PackedStringArray(["Microsoft YaHei UI", "Microsoft YaHei", "SimHei"])
-	theme.default_font = font
-	theme.default_font_size = 18
-	theme.set_color("font_color", "Label", ink)
-	theme.set_color("font_color", "Button", ink)
-	theme.set_color("font_hover_color", "Button", ink)
-	theme.set_color("font_disabled_color", "Button", Color("99aaa2"))
-	theme.set_stylebox("normal", "Button", _box(Color("edf3e9"), 12))
-	theme.set_stylebox("hover", "Button", _box(Color("d6e6d9"), 12))
-	theme.set_stylebox("pressed", "Button", _box(Color("c6ddce"), 12))
-	theme.set_stylebox("disabled", "Button", _box(Color("f0f1eb"), 12))
-	theme.set_stylebox("focus", "Button", _box(Color(0, 0, 0, 0), 12, Color("69a995")))
-	theme.set_color("font_color", "LineEdit", ink)
-	theme.set_color("font_placeholder_color", "LineEdit", muted)
-	theme.set_stylebox("normal", "LineEdit", _box(Color("f2f5ee"), 10))
-	theme.set_stylebox("focus", "LineEdit", _box(Color("f2f5ee"), 10, Color("76aa99")))
-	theme.set_stylebox("panel", "PopupMenu", _box(Color("fffdf5"), 12))
+	var text_font = SystemFont.new()
+	text_font.font_names = PackedStringArray(["Microsoft YaHei UI", "Noto Sans CJK SC", "Microsoft YaHei", "SimSun"])
+	var heading = SystemFont.new()
+	heading.font_names = PackedStringArray(["Noto Serif SC", "SimSun", "Songti SC", "Microsoft YaHei"])
+	heading.font_weight = 600
+	title_font = heading
+	theme.default_font = text_font
+	theme.default_font_size = 16
+	theme.set_color("font_color", "Label", INK)
+	for state_name in ["font_color", "font_hover_color", "font_focus_color"]:
+		theme.set_color(state_name, "Button", INK)
+	theme.set_color("font_pressed_color", "Button", PAPER)
+	theme.set_color("font_disabled_color", "Button", Color("837663"))
+	theme.set_stylebox("normal", "Button", _box(Color("f4e6c8"), LINE, 3, 8))
+	theme.set_stylebox("hover", "Button", _box(Color("e9d7ab"), Color("927851"), 3, 8))
+	theme.set_stylebox("pressed", "Button", _box(Color("695135"), Color("695135"), 3, 8))
+	theme.set_stylebox("disabled", "Button", _box(Color("e9dfc7"), Color("c4b897"), 3, 8))
+	theme.set_stylebox("focus", "Button", _box(Color.TRANSPARENT, Color("927036"), 3, 8))
+	theme.set_stylebox("normal", "LineEdit", _box(Color("fff9e8"), LINE, 2, 8))
+	theme.set_stylebox("focus", "LineEdit", _box(Color.TRANSPARENT, Color("927036"), 2, 8))
+	theme.set_color("font_color", "LineEdit", INK)
+	theme.set_color("font_placeholder_color", "LineEdit", Color("75644e"))
+	theme.set_color("caret_color", "LineEdit", INK)
+	theme.set_stylebox("background", "ProgressBar", _box(Color("e5d6b1"), LINE, 2))
+	theme.set_stylebox("fill", "ProgressBar", _box(Color("8f9a63"), Color("68784c"), 2))
+	var window_frame = _box(PAPER, LINE, 3, 14)
+	window_frame.expand_margin_top = 30
+	theme.set_stylebox("embedded_border", "Window", window_frame)
+	theme.set_color("title_color", "Window", INK)
+	theme.set_stylebox("panel", "AcceptDialog", _box(PAPER, LINE, 0, 12))
+	theme.set_constant("buttons_min_height", "AcceptDialog", 44)
 	return theme
 
-func _box(color: Color, radius: int, border: Color = Color.TRANSPARENT) -> StyleBoxFlat:
+func _box(color: Color, border: Color, radius: int = 0, padding: int = 0) -> StyleBoxFlat:
 	var box = StyleBoxFlat.new()
 	box.bg_color = color
-	box.set_corner_radius_all(radius)
-	box.content_margin_left = 16
-	box.content_margin_right = 16
-	box.content_margin_top = 10
-	box.content_margin_bottom = 10
 	box.border_color = border
-	box.set_border_width_all(1 if border.a > 0 else 0)
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(radius)
+	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
+		box.set_content_margin(side, padding)
 	return box
 
-func _label(parent: Node, text: String, size: int = 18, color: Color = Color("29463e")) -> Label:
+func _line(parent: Node, text: String, font_size: int = 16, color: Color = INK, serif: bool = false) -> Label:
 	var label = Label.new()
 	label.text = text
-	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", color)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", color)
+	if serif:
+		label.add_theme_font_override("font", title_font)
 	parent.add_child(label)
 	return label
 
 func _button(parent: Node, text: String, callback: Callable, key: String = "") -> Button:
 	var button = Button.new()
 	button.text = text
-	button.custom_minimum_size.y = 43
+	button.custom_minimum_size.y = 44
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	button.pressed.connect(callback)
 	parent.add_child(button)
@@ -110,427 +114,660 @@ func _button(parent: Node, text: String, callback: Callable, key: String = "") -
 		ui[key] = button
 	return button
 
+func _column(parent: Node, separation: int = 10) -> VBoxContainer:
+	var column = VBoxContainer.new()
+	column.add_theme_constant_override("separation", separation)
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	parent.add_child(column)
+	return column
+
 func _row(parent: Node) -> HBoxContainer:
 	var row = HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 7)
 	parent.add_child(row)
 	return row
 
-func _card(parent: Node, rectangle: Rect2) -> VBoxContainer:
-	var panel = PanelContainer.new()
-	panel.position = rectangle.position
-	panel.size = rectangle.size
-	panel.add_theme_stylebox_override("panel", _box(Color("fffdf5"), 22))
-	parent.add_child(panel)
-	var margin = MarginContainer.new()
-	margin.add_theme_constant_override("margin_left", 9)
-	margin.add_theme_constant_override("margin_right", 9)
-	margin.add_theme_constant_override("margin_top", 8)
-	margin.add_theme_constant_override("margin_bottom", 8)
-	panel.add_child(margin)
-	var column = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
-	margin.add_child(column)
-	return column
+func _rule(parent: Node) -> void:
+	var line = ColorRect.new()
+	line.color = LINE
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.custom_minimum_size.y = 1
+	parent.add_child(line)
 
-func _build_ui() -> void:
-	var layer = CanvasLayer.new()
-	add_child(layer)
+func _build() -> void:
 	var root = Control.new()
+	root.theme = _skin()
+	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.theme = _theme()
-	layer.add_child(root)
-	var title = _label(root, "灵伴", 38)
-	title.position = Vector2(38, 26)
-	title.size = Vector2(150, 55)
-	var subtitle = _label(root, "原始测试版 0.1   /   培养 · 相遇 · 归来", 17, muted)
-	subtitle.position = Vector2(163, 47)
-	subtitle.size = Vector2(650, 30)
-	status = _label(root, "本地规则回应  ·  进度自动保存", 16, muted)
-	status.position = Vector2(1020, 48)
-	status.size = Vector2(385, 30)
-	var left = _card(root, Rect2(32, 115, 263, 635))
-	_label(left, "我的灵伴", 15, muted)
-	ui.pet_name = _label(left, "初生的混沌体", 27)
-	ui.pet_status = _label(left, "给它一个名字，故事就开始了。", 16, muted)
-	ui.stats = _label(left, "", 18)
-	_label(left, "第一份成长", 19)
-	ui.milestones = _label(left, "", 17, muted)
-	ui.progress = ProgressBar.new()
-	ui.progress.custom_minimum_size.y = 9
-	ui.progress.show_percentage = false
-	ui.progress.max_value = 3
-	left.add_child(ui.progress)
-	ui.next_step = _label(left, "", 16, muted)
-	_button(left, "预览成长模样", _preview_growth, "evolve")
-	_button(left, "切换上一外形", func(): _act("restore"), "restore")
-	var space = Control.new()
-	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.add_child(space)
-	_button(left, "记下试玩反馈", _feedback)
-	_button(left, "打开存档文件夹", func(): OS.shell_open(save_folder))
-	var scene_title = _label(root, "今天，也想和你一起待一会儿。", 23)
-	scene_title.position = Vector2(345, 127)
-	scene_title.size = Vector2(650, 45)
-	var scene_hint = _label(root, "点点我的身体，或者从右侧开始互动", 16, muted)
-	scene_hint.position = Vector2(347, 171)
-	scene_hint.size = Vector2(650, 35)
-	var bubble = _card(root, Rect2(340, 688, 650, 149))
-	_label(bubble, "灵伴说", 15, muted)
-	speech = _label(bubble, "你好，我正在等你给我一个名字。", 19)
-	speech.custom_minimum_size.y = 64
-	var right = _card(root, Rect2(1020, 115, 388, 722))
-	var tabs = _row(right)
-	for page_name in ["相处", "世界", "成长", "手记"]:
-		_button(tabs, page_name, func(): _page(page_name))
-	for page_name in ["相处", "世界", "成长", "手记"]:
-		var page = VBoxContainer.new()
-		page.add_theme_constant_override("separation", 12)
-		page.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		right.add_child(page)
-		pages[page_name] = page
-	_build_home(pages["相处"])
-	_build_world(pages["世界"])
-	_build_growth(pages["成长"])
-	_build_journal(pages["手记"])
-	_page("相处")
-	confirmation = ConfirmationDialog.new()
-	confirmation.title = "一起确认"
-	confirmation.min_size = Vector2i(560, 230)
-	confirmation.theme = root.theme
-	confirmation.ok_button_text = "确认"
-	confirmation.cancel_button_text = "暂时保持"
-	confirmation.confirmed.connect(func():
-		world.update_pet(game.data)
-		if confirm_action.is_valid():
-			confirm_action.call())
-	confirmation.canceled.connect(func(): world.update_pet(game.data))
-	root.add_child(confirmation)
 	ui.root = root
-	var footer = _label(root, "系统居民优先体验  ·  外出每 30 秒推进一段  ·  可主动推进  ·  试玩反馈保存在本机", 14, muted)
-	footer.position = Vector2(39, 862)
-	footer.size = Vector2(1350, 26)
-
-func _build_home(page: VBoxContainer) -> void:
-	_label(page, "一起待一会儿", 23)
-	_label(page, "陪伴会留下小小的动作变化。想去哪儿、怎么说话，可以在成长页一起决定。", 16, muted)
-	_button(page, "摸摸头", func(): _act("pet"), "pet")
-	var food = _row(page)
-	_button(food, "喂果冻", func(): _act("feed", {"food": "果冻"}), "feed")
-	_button(food, "喂谷物", func(): _act("feed", {"food": "谷物"}))
-	_button(page, "一起追光球", _start_game, "game")
-	_label(page, "和它说句话", 19)
-	var chat = LineEdit.new()
-	chat.placeholder_text = "我喜欢花，也想听详细一点"
-	chat.max_length = 240
-	chat.custom_minimum_size.y = 47
-	chat.text_submitted.connect(func(_text): _send_chat())
-	page.add_child(chat)
-	ui.chat = chat
-	_button(page, "说给它听", _send_chat, "send")
-	ui.candidates = VBoxContainer.new()
-	ui.candidates.add_theme_constant_override("separation", 8)
-	page.add_child(ui.candidates)
-	_label(page, "本轮使用本地规则回应。培养候选经你确认后保存。", 15, muted)
-
-func _build_world(page: VBoxContainer) -> void:
-	_label(page, "去外面碰碰运气", 23)
-	ui.trip = _label(page, "", 17, muted)
-	_button(page, "去花园观察", func(): _act("depart", {"route": "garden"}), "garden")
-	_button(page, "去工坊尝试", func(): _act("depart", {"route": "workshop"}), "workshop")
-	_button(page, "去广场交换发现", func(): _act("depart", {"route": "square"}), "square")
-	_button(page, "这次让灵伴自己选", func(): _act("depart", {"route": "auto"}), "auto")
-	_button(page, "推进一次游戏时段", func(): _act("advance"), "advance")
-	_button(page, "回家休息", func(): _act("return"), "return")
-	_label(page, "小蓝与小灰是系统居民。关闭游戏后，下次打开会按离线时长推进，最多带回三段新见闻。", 16, muted)
-
-func _build_growth(page: VBoxContainer) -> void:
-	_label(page, "慢慢长成自己的样子", 22)
-	_label(page, "兴趣影响自主活动。表达习惯影响同一段见闻的讲述方式。", 16, muted)
-	_button(page, "记住自然观察", func(): _act("remember", {"key": "nature", "text": "角色兴趣 · 自然观察"}), "nature")
-	_button(page, "记住机关探索", func(): _act("remember", {"key": "craft", "text": "角色兴趣 · 机关探索"}), "craft")
-	var styles = _row(page)
-	_button(styles, "简短分享", func(): _act("remember", {"key": "brief", "text": "表达习惯 · 简短分享"}))
-	_button(styles, "详细讲述", func(): _act("remember", {"key": "detail", "text": "表达习惯 · 详细讲述"}), "detail")
-	_label(page, "已确认的培养记录", 19)
-	ui.memories = VBoxContainer.new()
-	ui.memories.add_theme_constant_override("separation", 7)
-	page.add_child(ui.memories)
-	_label(page, "移除记录会停止它影响未来。外形可以单独恢复，已发生的经历会留在手记里。", 15, muted)
-
-func _build_journal(page: VBoxContainer) -> void:
-	_label(page, "带回来的一点世界", 22)
-	ui.items = _label(page, "", 17, muted)
+	var background = ColorRect.new()
+	background.color = Color("e9e1cf")
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var margin = MarginContainer.new()
+	root.add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.margin = margin
+	var layout = _column(margin, 9)
+	var header = _row(layout)
+	var brand = _line(header, "灵伴", 31, INK, true)
+	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
+	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	ui.edition = _line(header, "叶间绘本    /    试玩 0.2", 14, MUTED)
+	ui.edition.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ui.edition.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var space = Control.new()
+	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header.add_child(space)
+	for page in [["home", "相处"], ["garden", "花园"], ["journal", "手记"]]:
+		var target: String = page[0]
+		var tab = _button(header, page[1], func(): _page(target), "tab_" + target)
+		tab.toggle_mode = true
+		tab.size_flags_horizontal = Control.SIZE_SHRINK_END
+	_rule(layout)
 	var scroll = ScrollContainer.new()
-	scroll.custom_minimum_size.y = 420
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	page.add_child(scroll)
-	ui.journal = VBoxContainer.new()
-	ui.journal.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ui.journal.add_theme_constant_override("separation", 15)
-	scroll.add_child(ui.journal)
-	_button(page, "再听一次最近的见闻", func():
-		if not game.data.events.is_empty():
-			_say(game.describe(game.data.events.back())))
+	layout.add_child(scroll)
+	ui.scroll = scroll
+	var content = _column(scroll, 10)
+	var spread = BoxContainer.new()
+	spread.add_theme_constant_override("separation", 14)
+	content.add_child(spread)
+	ui.spread = spread
 
-func _page(page_name: String) -> void:
-	for key in pages:
-		pages[key].visible = key == page_name
+	var scene_frame = PanelContainer.new()
+	scene_frame.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scene_frame.add_theme_stylebox_override("panel", _box(PAPER, LINE, 1, 5))
+	spread.add_child(scene_frame)
+	var illustration = _column(scene_frame, 7)
+	var caption = _row(illustration)
+	ui.place = _line(caption, "", 17, INK, true)
+	ui.place.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ui.place.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ui.figure_status = _line(caption, "", 13, MUTED)
+	ui.figure_status.autowrap_mode = TextServer.AUTOWRAP_OFF
+	ui.figure_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	world = World.new()
+	world.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	illustration.add_child(world)
+	world.touched.connect(_touch_companion)
+	world.plot_selected.connect(_select_plot)
+	ui.scene_tools = _row(illustration)
+	var wild = _button(ui.scene_tools, "野花角", func(): _select_plot("wild"), "spot_wild")
+	wild.toggle_mode = true
+	var tidy = _button(ui.scene_tools, "石阶小径", func(): _select_plot("tidy"), "spot_tidy")
+	tidy.toggle_mode = true
+	_button(ui.scene_tools, "回家", func(): _page("home"), "back_home")
+	ui.home_caption = _line(illustration, "窗边的小屋  ·  点击灵伴，和它打个招呼。", 14, MUTED)
 
-func _show_creation() -> void:
-	create_panel = PanelContainer.new()
-	create_panel.position = Vector2(463, 236)
-	create_panel.size = Vector2(515, 400)
-	create_panel.add_theme_stylebox_override("panel", _box(Color("fffdf5"), 24, Color("b5cfc0")))
-	ui.root.add_child(create_panel)
-	var column = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 17)
-	create_panel.add_child(column)
-	_label(column, "初次见面", 29)
-	_label(column, "从一个名字、一种颜色开始。\n我们的故事可以慢慢长大。", 18, muted)
+	var paper = PanelContainer.new()
+	paper.add_theme_stylebox_override("panel", _box(PAPER, LINE, 1, 15))
+	spread.add_child(paper)
+	ui.paper = paper
+	var notes = _column(paper, 9)
+	ui.eyebrow = _line(notes, "", 13, MUTED)
+	ui.title = _line(notes, "", 29, INK, true)
+	ui.title.custom_minimum_size.y = 38
+	_rule(notes)
+	ui.speech = _line(notes, "窗前的位置给你留着。", 17)
+	ui.speech.custom_minimum_size.y = 46
+	_build_create(_column(notes))
+	_build_home(_column(notes))
+	_build_garden(_column(notes))
+	_build_journal(_column(notes))
+	_build_talk(_column(notes))
+	ui.footer = _line(content, "手绘场景 · 本机存档", 13, MUTED)
+	get_viewport().size_changed.connect(_resize)
+	_resize()
+
+func _build_create(panel: VBoxContainer) -> void:
+	ui.create_panel = panel
+	_line(panel, "给这团小小的混沌起个名字，选一抹初始颜色。", 15, MUTED)
+	var name_field = LineEdit.new()
+	name_field.placeholder_text = "输入名字"
+	name_field.max_length = 16
+	name_field.custom_minimum_size.y = 44
+	panel.add_child(name_field)
+	ui.name_input = name_field
+	var colors = OptionButton.new()
+	colors.custom_minimum_size.y = 44
+	var names = ["叶绿", "溪蓝", "暖杏", "芋紫", "谷黄"]
+	for i in range(names.size()):
+		var swatch = Image.create_empty(18, 18, false, Image.FORMAT_RGBA8)
+		swatch.fill(Color(COLORS[i]))
+		colors.add_icon_item(ImageTexture.create_from_image(swatch), names[i])
+	panel.add_child(colors)
+	ui.colors = colors
+	_button(panel, "开始相处", _create, "create")
+	name_field.text_submitted.connect(func(_value): _create())
+	_button(panel, "带入 V0.1 存档…", _choose_legacy, "legacy")
+
+func _build_home(panel: VBoxContainer) -> void:
+	ui.home_panel = panel
+	_button(panel, "去第一座花园", func(): _page("garden"), "open_garden")
+	var care = _row(panel)
+	_button(care, "摸摸头", _touch_companion, "pet")
+	_button(care, "喂果冻", func(): _act("feed", {"food": "果冻"}), "feed")
+	_button(care, "喂谷物", func(): _act("feed", {"food": "谷物"}), "grain")
+	var games = _row(panel)
+	_button(games, "一起追光球", _start_game, "game")
+	_button(games, "看看成长", _growth, "growth")
+	var extras = _row(panel)
+	_button(extras, "记下反馈", _feedback)
+	_button(extras, "打开存档", _open_save)
+
+func _build_garden(panel: VBoxContainer) -> void:
+	ui.garden_panel = panel
+	ui.plot_text = _line(panel, "", 15, MUTED)
+	ui.action_status = _line(panel, "", 14, MUTED)
+	_button(panel, "一起看看这里", func(): _act("garden_observe", {"plot": selected}), "observe")
+	_button(panel, "这次你来决定", func(): _act("garden_delegate"), "delegate")
+	_button(panel, "独处时也可以去花园", _toggle_allow, "allow")
+	var preferences = _row(panel)
+	_button(preferences, "说说花园意向", _show_intents, "offer")
+	_button(preferences, "移除意向", func(): _act("garden_forget"), "forget")
+	ui.intent_text = _line(panel, "", 14, MUTED)
+
+func _build_journal(panel: VBoxContainer) -> void:
+	ui.journal_panel = panel
+	ui.journal = _column(panel, 12)
+
+func _build_talk(panel: VBoxContainer) -> void:
+	ui.talk_panel = panel
+	_rule(panel)
+	_line(panel, "跟它说句话", 15, MUTED)
+	var row = _row(panel)
 	var field = LineEdit.new()
-	field.placeholder_text = "给它取个名字"
-	field.text = "小蓝"
-	field.max_length = 16
-	field.custom_minimum_size.y = 48
-	column.add_child(field)
-	ui.name_input = field
-	var picker = ColorPickerButton.new()
-	picker.text = "选择初始颜色"
-	picker.color = Color("8ac9db")
-	picker.custom_minimum_size.y = 45
-	column.add_child(picker)
-	ui.color_input = picker
-	_button(column, "你好，灵伴", func():
-		if _act("create", {"name": field.text, "color": picker.color.to_html()}):
-			create_panel.queue_free()
-			create_panel = null
-			_say("我有名字啦！摸摸我，或者和我玩一会儿吧。"), "create")
-	field.grab_focus()
+	field.placeholder_text = "例如：让野花自己长"
+	field.max_length = 240
+	field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	field.custom_minimum_size.y = 44
+	row.add_child(field)
+	ui.chat = field
+	var send = _button(row, "说给它听", _send_chat, "send")
+	send.size_flags_horizontal = Control.SIZE_SHRINK_END
+	field.text_submitted.connect(func(_value): _send_chat())
+	ui.candidates = _column(panel, 5)
+
+func _resize() -> void:
+	var viewport_size = get_viewport().get_visible_rect().size
+	var compact = viewport_size.x < 760
+	var padding = 9 if compact else 22
+	for side in ["left", "right", "top", "bottom"]:
+		ui.margin.add_theme_constant_override("margin_" + side, padding)
+	ui.edition.visible = not compact
+	ui.spread.vertical = compact
+	ui.spread.add_theme_constant_override("separation", 9 if compact else 16)
+	ui.paper.custom_minimum_size.x = 0 if compact else clampf(viewport_size.x * 0.29, 320.0, 430.0)
+	world.custom_minimum_size.y = clampf(viewport_size.x * 0.71, 242.0, 355.0) if compact else clampf(viewport_size.y - 200.0, 360.0, 565.0)
+
+func _create() -> void:
+	if _act("create", {"name": ui.name_input.text, "color": COLORS[ui.colors.selected]}):
+		_say("我是%s。可以先在窗边待一会儿，也可以陪我去看看门外。" % game.data.name)
+
+func _page(target: String) -> void:
+	if not game.data.created and target != "home":
+		return
+	if view != target:
+		_clear(ui.candidates)
+		ui.scroll.scroll_vertical = 0
+	view = target
+	if target == "home":
+		_welcome()
+	elif target == "garden":
+		_say(_plot_description(selected))
+	else:
+		_say("这里留着我们一起做过的事，也留着花园里已经发生的变化。")
+	_refresh()
+
+func _select_plot(plot: String) -> void:
+	if view != "garden" or not Garden.PLOT.has(plot):
+		return
+	selected = plot
+	_say(_plot_description(plot))
+	_refresh()
+
+func _plot_description(plot: String) -> String:
+	var garden: Dictionary = game.data.garden
+	if plot == "tidy":
+		return "石阶小径 · 踏石已经排回路边，原来的落脚处空了出来。" if garden.tidy else "石阶小径 · 两块踏石散在路上，可以一起过去看看。"
+	match int(garden.wild):
+		1: return "野花角 · 花旁立着一枚种牌。点手记可以回看是谁放下的。"
+		2: return "野花角 · 种牌边冒出了几片新叶。"
+	return "野花角 · 几枝花沿着坡边长，泥土上还没有种牌。"
+
+func _toggle_allow() -> void:
+	_act("garden_allow", {"enabled": not game.data.garden.allowed})
+
+func _touch_companion() -> void:
+	if not game.data.created:
+		return
+	if not game.data.garden.plan.is_empty() or not game.data.trip.is_empty():
+		world.react()
+		_say("我在忙眼前这件小事，一会儿就来。")
+	else:
+		_act("pet")
+
+func _say(message: String) -> void:
+	ui.speech.text = message
 
 func _act(kind: String, args: Dictionary = {}) -> bool:
 	var before = game.data.duplicate(true)
-	var result = game.act(kind, args)
-	if not result.ok:
-		_say(result.text)
+	var answer = game.act(kind, args, _now())
+	if not answer.ok:
+		if not answer.text.is_empty():
+			_say(answer.text)
 		return false
 	if not game.save_to(save_folder):
 		game.data = before
-		_say("刚才的变化未能保存，进度已经恢复。请检查存档文件夹的写入权限。")
+		_refresh()
+		_say("刚才的变化没有写入。已保留原进度，请检查存档目录能否写入。")
 		return false
-	world.react()
 	match kind:
-		"pet": _say("嘿嘿，摸到啦。和你一起待着真好。")
-		"feed": _say("啊呜！谢谢你的%s。吃完想和你一起玩一会儿。" % args.get("food", "点心"))
-		"remember": _say("记住啦。" + args.get("text", "") + "，以后可以随时调整。")
-		"forget": _say("这条培养记录已经移除，之后会按新的方向相处。")
-		"depart": _say("我去%s看看，回来讲给你听。" % State.ROUTE_NAMES[game.data.trip.route])
-		"advance": _say("我回来啦！" + game.describe(game.data.events.back()))
-		"return": _say("回到家啦。我们可以继续一起待着。")
-		"evolve": _say("这是我们一起留下的新模样！我还记得一起玩、一起出门的事。")
-		"restore": _say("换回这个模样啦。我们的经历还好好留着。")
+		"pet":
+			world.react()
+			_say("嘿，我看见你了。我们再待一小会儿。")
+		"feed":
+			world.react()
+			_say("啊呜，谢谢你的%s。" % args.get("food", "点心"))
+		"remember": _say("记住了「%s」。之后也可以调整。" % args.get("text", "培养方向"))
+		"forget": _say("这条培养记录已移除。")
+		"evolve": _say("这是我们一起养出来的新模样。")
+		"restore": _say("这副模样又回来啦。")
+		_:
+			if not answer.text.is_empty():
+				_say(answer.text)
 	_refresh()
 	return true
 
-func _say(text: String) -> void:
-	speech.text = text
+func _advance(now: float, opening: bool = false) -> bool:
+	if not game.data.created:
+		return false
+	if game.data.trip.is_empty() and not Garden.ready(game.data.garden, now):
+		return false
+	var before = game.data.duplicate(true)
+	var old_count = game.reconcile(now)
+	var moved = Garden.advance(game.data, now, opening)
+	if old_count == 0 and not moved:
+		return false
+	if not game.save_to(save_folder):
+		game.data = before
+		_refresh()
+		_say("这次花园进度暂未写入。原来的进度还在，稍后会重试。")
+		return false
+	var garden: Dictionary = game.data.garden
+	if not garden.plan.is_empty():
+		_say(Garden.plan_text(garden.plan))
+	elif int(garden.next_id) > int(before.garden.next_id):
+		var record: Dictionary = garden.records.back()
+		if record.mode == "together":
+			_say("我记得我们第一次一起看的地方。也可以允许我独处时来花园。"
+				if before.garden.shared.is_empty() else Garden.result_text(record))
+		elif opening:
+			_say("回来啦！" + Garden.result_text(record))
+		else:
+			_say(_record_speech(record))
+		world.react()
+	elif old_count > 0:
+		_say("旧行程已经记进手记。" + game.describe(game.data.events.back()))
+	_refresh()
+	return true
+
+func _record_speech(record: Dictionary) -> String:
+	var text = Garden.result_text(record)
+	return text + " " + str(record.reason) if game.data.style == "detail" else text
+
+func _welcome() -> void:
+	var garden: Dictionary = game.data.garden
+	if int(garden.seen) == int(garden.next_id) - 1:
+		return
+	for i in range(garden.records.size() - 1, -1, -1):
+		var record: Dictionary = garden.records[i]
+		if int(record.id) <= int(garden.seen):
+			break
+		if record.before != record.after:
+			world.react()
+			_say("回来啦！" + _record_speech(record))
+			break
+	_act("garden_seen")
+
+func _process(delta: float) -> void:
+	if mini_active:
+		mini_phase += delta * 1.65
+		mini_value = (sin(mini_phase) + 1.0) * 0.5
+		ui.mini_bar.value = mini_value * 100.0
+	clock_accum += delta
+	if clock_accum >= 0.45:
+		clock_accum = 0.0
+		var now = _now()
+		_advance(now)
+		if view == "garden" and game.data.created:
+			ui.action_status.text = _activity()
+
+func _activity() -> String:
+	var g: Dictionary = game.data.garden
+	if not g.plan.is_empty():
+		return Garden.plan_text(g.plan)
+	if not game.data.trip.is_empty():
+		return "旧行程还在路上。"
+	if g.shared.is_empty():
+		return "先和灵伴在一处停留，之后就能让它自己照料花园。"
+	if g.allowed:
+		var remaining = maxi(0, ceili(float(g.next_at) - _now()))
+		return "已允许独自出门 · 约 %d 秒后有下一次活动机会" % remaining
+	return "你也可以把这一次的行动交给灵伴决定。"
+
+func _refresh() -> void:
+	var d: Dictionary = game.data
+	var g: Dictionary = d.garden
+	var active = not g.plan.is_empty() or not d.trip.is_empty()
+	var garden_view = view == "garden" and d.created
+	ui.create_panel.visible = not d.created
+	ui.home_panel.visible = d.created and view == "home"
+	ui.garden_panel.visible = garden_view
+	ui.journal_panel.visible = d.created and view == "journal"
+	ui.talk_panel.visible = d.created and view != "journal"
+	ui.scene_tools.visible = garden_view
+	ui.home_caption.visible = not garden_view
+	ui.tab_garden.disabled = not d.created
+	ui.tab_journal.disabled = not d.created
+	for name in ["home", "garden", "journal"]:
+		ui["tab_" + name].set_pressed_no_signal(view == name)
+	ui.place.text = "第一座花园" if garden_view else "窗边小屋"
+	ui.figure_status.text = "一页手记" if view == "journal" else ("正在花园活动" if active else ("在你身边" if d.created else "故事从这里开始"))
+	ui.eyebrow.text = "花园手记   /   01" if garden_view else ("叶间手记   /   见闻" if view == "journal" else "小屋里的一天")
+	ui.title.text = Garden.PLOT[selected] if garden_view else ("留下的日子" if view == "journal" else (d.name if d.created else "故事的第一页"))
+	ui.spot_wild.set_pressed_no_signal(selected == "wild")
+	ui.spot_tidy.set_pressed_no_signal(selected == "tidy")
+	ui.plot_text.text = "野花角 · %s    /    小径 · %s" % [
+		["野花初开", "立起种牌", "新叶冒出"][int(g.wild)], "踏石归位" if g.tidy else "踏石散落"]
+	ui.action_status.text = _activity()
+	ui.observe.disabled = active
+	ui.delegate.disabled = active or g.shared.is_empty()
+	ui.allow.visible = not g.shared.is_empty()
+	ui.allow.text = "暂停独自出门" if g.allowed else "独处时也可以去花园"
+	ui.forget.visible = not g.intent.is_empty()
+	ui.intent_text.text = "记住了「%s」" % Garden.INTENT[g.intent.key] if not g.intent.is_empty() else "还没有确认过花园意向。"
+	ui.game.disabled = active
+	ui.pet.disabled = active
+	ui.feed.disabled = active
+	ui.grain.disabled = active
+	if view == "journal":
+		_fill_journal()
+	world.now_override = manual_time
+	world.show_world(d, "garden" if garden_view else "home", selected if garden_view else "")
+	ui.footer.text = "叶间绘本 0.2   ·   本机存档已保存 %d 次" % game.sequence
 
 func _clear(container: Node) -> void:
 	for child in container.get_children():
 		container.remove_child(child)
 		child.queue_free()
 
-func _refresh() -> void:
-	var d = game.data
-	ui.pet_name.text = d.name if d.created else "初生的混沌体"
-	ui.pet_status.text = "在外面探索" if not d.trip.is_empty() else "在家，等你靠近"
-	ui.stats.text = "陪伴互动  %d\n共同游戏  %d\n外出见闻  %d" % [d.care, d.games, d.visits]
-	var conditions = [d.nature > 0 or d.craft > 0, d.games > 0, d.visits > 0]
-	var milestones = ["确认一项兴趣", "一起玩一次游戏", "带回一次见闻"]
-	var lines = []
-	var total = 0
-	for i in range(3):
-		lines.append(("✓  " if conditions[i] else "○  ") + milestones[i])
-		if conditions[i]: total += 1
-	ui.milestones.text = "\n".join(lines)
-	ui.progress.value = total
-	ui.next_step.text = "可以看看新模样了。" if game.can_evolve() else "第一份成长已留下，可以继续调整培养方向。" if d.evolved else "明显进化会先让你预览。"
-	ui.evolve.disabled = not game.can_evolve()
-	ui.restore.disabled = not d.evolved
-	for key in ["pet", "feed", "game", "send", "nature", "craft", "detail"]:
-		ui[key].disabled = not d.created or not d.trip.is_empty()
-	for key in ["garden", "workshop", "square", "auto"]:
-		ui[key].disabled = not d.created or not d.trip.is_empty()
-	ui.square.disabled = ui.square.disabled or d.events.is_empty()
-	ui.advance.disabled = d.trip.is_empty()
-	ui["return"].disabled = d.trip.is_empty()
-	ui.trip.text = "外出后等待约 30 秒，或主动推进一个游戏时段。" if d.trip.is_empty() else "%s中。可以先离开，或推进一次时段看它归来。" % State.ROUTE_NAMES[d.trip.route]
-	_clear(ui.memories)
-	if d.memories.is_empty():
-		_label(ui.memories, "还没有长期培养记录。", 16, muted)
-	for memory in d.memories:
-		var row = _row(ui.memories)
-		var description = _label(row, memory.text, 16)
-		description.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var forget_button = _button(row, "移除", func(): _act("forget", {"key": memory.key}))
-		forget_button.size_flags_horizontal = Control.SIZE_SHRINK_END
+func _fill_journal() -> void:
 	_clear(ui.journal)
-	if d.events.is_empty():
-		_label(ui.journal, "第一次相遇，正在路上。", 17, muted)
-	var events = d.events.duplicate()
-	events.reverse()
-	for event in events:
-		_label(ui.journal, event.title, 20)
-		_label(ui.journal, event.fact, 16)
-		_label(ui.journal, "%s · %s\n%s" % [event.item, event.mode, event.reason], 14, muted)
-	var item_lines = []
-	for item in d.items:
-		item_lines.append("%s × %d" % [item, d.items[item]])
-	ui.items.text = "   ".join(item_lines) if not item_lines.is_empty() else "还没有纪念物。"
-	world.update_pet(d)
-	status.text = "本地规则回应  ·  第 %d 次进度已保存" % game.sequence
+	var data: Dictionary = game.data
+	var g: Dictionary = data.garden
+	if not g.intent.is_empty():
+		_line(ui.journal, "花园意向 · " + Garden.INTENT[g.intent.key], 15, MUTED)
+	if not g.shared.is_empty():
+		_line(ui.journal, "初次相处 · 我们一起看过" + Garden.PLOT[g.shared.plot] + "。", 15, MUTED)
+	if g.records.is_empty() and data.events.is_empty():
+		_line(ui.journal, "等我们一起到花园里看看，这里就会留下第一页。", 16, MUTED)
+	for i in range(g.records.size() - 1, maxi(-1, g.records.size() - 19), -1):
+		var record: Dictionary = g.records[i]
+		_rule(ui.journal)
+		_line(ui.journal, Garden.result_text(record), 18, INK, true)
+		_line(ui.journal, "%s · %s%s" % [Garden.MODE[record.mode], Garden.PLOT[record.plot], " · 按离线时段推演" if record.offline else ""], 14, MUTED)
+		_line(ui.journal, str(record.reason), 15, MUTED)
+	if not data.events.is_empty():
+		_rule(ui.journal)
+		_line(ui.journal, "V0.1 留下的见闻", 20, INK, true)
+		for i in range(data.events.size() - 1, -1, -1):
+			var item: Dictionary = data.events[i]
+			_line(ui.journal, "%s · %s" % [item.title, item.mode], 16)
+			_line(ui.journal, item.fact, 14, MUTED)
 
 func _send_chat() -> void:
-	var text = ui.chat.text.strip_edges()
-	if text.is_empty() or not game.data.created or not game.data.trip.is_empty():
+	var input = ui.chat.text.strip_edges()
+	if input.is_empty() or not game.data.created:
 		return
-	var answer = game.local_reply(text)
-	_say(answer.reply)
-	ui.chat.text = ""
-	_clear(ui.candidates)
-	for candidate in answer.candidates:
-		var candidate_button = _button(ui.candidates, "确认 · " + candidate.text, func(): _remember_candidate(candidate))
-		candidate_button.set_meta("candidate_key", candidate.key)
+	var response = game.local_reply(input)
+	ui.chat.clear()
+	_say(response.reply)
 	world.react()
+	_show_candidates(response.candidates)
+
+func _show_intents() -> void:
+	_say("你希望以后怎样照料这座花园？选一条确认，也可以暂时跳过。")
+	_show_candidates([{"key": "wild", "text": Garden.INTENT.wild, "garden": true},
+		{"key": "tidy", "text": Garden.INTENT.tidy, "garden": true}])
+
+func _show_candidates(candidates: Array) -> void:
+	_clear(ui.candidates)
+	if candidates.is_empty():
+		return
+	for item in candidates:
+		var candidate: Dictionary = item
+		var button = _button(ui.candidates, "确认 · " + candidate.text, func(): _remember_candidate(candidate))
+		button.set_meta("key", candidate.key)
+	var skip = _button(ui.candidates, "暂时不记", func(): _clear(ui.candidates))
+	skip.set_meta("skip", true)
 
 func _remember_candidate(candidate: Dictionary) -> void:
-	if _act("remember", candidate):
-		for button in ui.candidates.get_children():
-			if button.get_meta("candidate_key", "") == candidate.key:
-				ui.candidates.remove_child(button)
-				button.queue_free()
+	var in_garden = candidate.get("garden", false)
+	if not _act("garden_intent" if in_garden else "remember", candidate):
+		return
+	if in_garden:
+		_clear(ui.candidates)
+		return
+	for child in ui.candidates.get_children():
+		if child.get_meta("key", "") == candidate.key:
+			ui.candidates.remove_child(child)
+			child.queue_free()
+	if ui.candidates.get_child_count() == 1:
+		_clear(ui.candidates)
+
+func _dialog(title: String, ok_text: String = "收起", height: int = 236) -> AcceptDialog:
+	var dialog = AcceptDialog.new()
+	dialog.title = title
+	dialog.ok_button_text = ok_text
+	dialog.min_size = Vector2i(mini(380, get_window().size.x - 36), 150)
+	dialog.wrap_controls = false
+	dialog.unresizable = true
+	dialog.theme = ui.root.theme
+	ui.root.add_child(dialog)
+	dialog.size = Vector2i(dialog.min_size.x, mini(height, get_window().size.y - 60))
+	dialog.confirmed.connect(dialog.queue_free)
+	dialog.canceled.connect(dialog.queue_free)
+	return dialog
+
+func _growth() -> void:
+	var dialog = _dialog("成长手记", "收起", 405)
+	var scroll = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	dialog.add_child(scroll)
+	var panel = _column(scroll, 9)
+	var heading = _line(panel, "", 15, MUTED)
+	var preview = _button(panel, "预览成长模样", func():
+		dialog.hide()
+		dialog.queue_free()
+		_preview_growth(), "evolve")
+	var restore = _button(panel, "切回上一外形", func():
+		_act("restore")
+		dialog.hide()
+		dialog.queue_free(), "restore")
+	var memories = _column(panel, 5)
+	var update_controls = func():
+		heading.text = "%s 确认兴趣　%s 一起游戏　%s 留下见闻" % [
+			"✓" if game.has_preference() else "○", "✓" if game.data.games > 0 else "○", "✓" if game.data.visits > 0 else "○"]
+		preview.disabled = not game.can_evolve()
+		restore.disabled = not game.data.evolved
+	var progress = func():
+		update_controls.call()
+		_refresh_growth_memories(memories, update_controls)
+	progress.call()
+	var legacy = _row(panel)
+	_button(legacy, "自然观察", func():
+		_act("remember", {"key": "nature", "text": "自然观察"})
+		progress.call())
+	_button(legacy, "机关探索", func():
+		_act("remember", {"key": "craft", "text": "机关探索"})
+		progress.call())
+	var style = _row(panel)
+	_button(style, "简短分享", func():
+		_act("remember", {"key": "brief", "text": "简短分享"})
+		progress.call())
+	_button(style, "详细讲述", func():
+		_act("remember", {"key": "detail", "text": "详细讲述"})
+		progress.call())
+	dialog.popup_centered(dialog.size)
+
+func _refresh_growth_memories(container: VBoxContainer, update_controls: Callable) -> void:
+	_clear(container)
+	for record in game.data.memories:
+		var key: String = record.key
+		var row = _row(container)
+		var caption = _line(row, record.text, 14, MUTED)
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var forget = _button(row, "移除", func():
+			if _act("forget", {"key": key}):
+				update_controls.call()
+				_refresh_growth_memories(container, update_controls))
+		forget.size_flags_horizontal = Control.SIZE_SHRINK_END
 
 func _preview_growth() -> void:
 	if not game.can_evolve():
 		return
-	world.update_pet(game.data, game.candidate_form())
-	confirmation.dialog_text = "画面中的灵伴正在展示候选模样。\n\n变化来自你确认的兴趣、共同游戏和外出见闻。\n接受后可切换回上一外形。暂时保持会恢复当前模样。"
-	confirm_action = func(): _act("evolve")
-	confirmation.popup_centered()
+	world.preview_form = game.candidate_form()
+	var dialog = ConfirmationDialog.new()
+	dialog.title = "一起确认新模样"
+	dialog.dialog_text = "喜欢预览里的新模样吗？"
+	dialog.ok_button_text = "就这个模样"
+	dialog.cancel_button_text = "先保持现在这样"
+	dialog.theme = ui.root.theme
+	ui.root.add_child(dialog)
+	ui.confirmation = dialog
+	dialog.confirmed.connect(func():
+		world.preview_form = ""
+		_act("evolve")
+		dialog.queue_free())
+	dialog.canceled.connect(func():
+		world.preview_form = ""
+		dialog.queue_free())
+	dialog.popup_centered()
 
 func _start_game() -> void:
-	if not game.data.created or not game.data.trip.is_empty():
-		_say("等我回家，就可以一起玩了。")
+	if mini_active:
 		return
-	mini = Window.new()
-	mini.title = "一起追光球"
-	mini.size = Vector2i(620, 290)
-	mini.transient = true
-	mini.exclusive = true
-	mini.theme = ui.root.theme
-	mini.close_requested.connect(_cancel_game)
+	mini = _dialog("一起追光球", "结束")
+	mini.confirmed.connect(_cancel_game)
+	mini.canceled.connect(_cancel_game)
+	var panel = _column(mini, 9)
+	var hint = _line(panel, "亮点靠近中线时按空格。\n也可以点「接住」，共五次。", 15, MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var bar = ProgressBar.new()
+	bar.custom_minimum_size.y = 25
+	bar.max_value = 100
+	bar.show_percentage = false
+	panel.add_child(bar)
+	var marker = ColorRect.new()
+	marker.color = Color("695135")
+	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bar.add_child(marker)
+	marker.anchor_left = 0.5
+	marker.anchor_right = 0.5
+	marker.anchor_bottom = 1.0
+	marker.offset_left = -1.0
+	marker.offset_right = 1.0
+	ui.mini_bar = bar
+	ui.mini_score = _line(panel, "", 16)
+	_button(panel, "接住", _hit, "hit")
 	mini.window_input.connect(_mini_key)
-	add_child(mini)
-	var margin = MarginContainer.new()
-	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 26)
-	mini.add_child(margin)
-	var column = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 16)
-	margin.add_child(column)
-	_label(column, "光点来到绿色区域，点“接住”或按空格。", 20)
-	mini_label = _label(column, "", 18)
-	var bar_holder = Control.new()
-	bar_holder.custom_minimum_size.y = 35
-	column.add_child(bar_holder)
-	mini_bar = ProgressBar.new()
-	mini_bar.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	mini_bar.show_percentage = false
-	bar_holder.add_child(mini_bar)
-	var target = ColorRect.new()
-	target.color = Color(0.35, 0.75, 0.56, 0.4)
-	target.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	target.anchor_left = 0.35
-	target.anchor_right = 0.65
-	target.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar_holder.add_child(target)
-	_button(column, "接住", _hit, "hit")
-	mini_phase = 0
+	mini_phase = 0.0
 	mini_attempts = 0
 	mini_hits = 0
 	mini_active = true
-	mini.popup_centered()
-	_update_game_label()
-
-func _cancel_game() -> void:
-	mini_active = false
-	mini.hide()
-	mini.queue_free()
-
-func _hit() -> void:
-	if not mini_active:
-		return
-	mini_attempts += 1
-	if mini_value >= 0.35 and mini_value <= 0.65:
-		mini_hits += 1
-	mini_phase += 0.8
-	_update_game_label()
-	if mini_attempts >= 5:
-		_cancel_game()
-		if _act("game"):
-			_say("一起接住了 %d 次光！能和你玩这一轮，我很开心。" % mini_hits)
-
-func _update_game_label() -> void:
-	mini_label.text = "第 %d / 5 次  ·  已接住 %d 次  ·  没接住也可以继续" % [mini_attempts + 1, mini_hits]
+	_update_score()
+	mini.popup_centered(mini.size)
 
 func _mini_key(event: InputEvent) -> void:
 	if mini_active and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_SPACE:
 		_hit()
 		mini.set_input_as_handled()
 
-func _process(delta: float) -> void:
-	pulse += delta
-	if mini_active:
-		mini_phase += delta * 1.5
-		mini_value = (sin(mini_phase) + 1.0) / 2.0
-		mini_bar.value = mini_value * 100
-	var second = int(pulse)
-	if second != last_second and game.data.created and not game.data.trip.is_empty():
-		last_second = second
-		var before = game.data.duplicate(true)
-		if game.reconcile(Time.get_unix_time_from_system()) > 0:
-			if game.save_to(save_folder):
-				world.react()
-				_say("我回来啦！" + game.describe(game.data.events.back()))
-				_refresh()
-			else:
-				game.data = before
-				_say("这次归来暂时未保存，进度已恢复。")
+func _hit() -> void:
+	if not mini_active:
+		return
+	mini_attempts += 1
+	if absf(mini_value - 0.5) < 0.20:
+		mini_hits += 1
+	_update_score()
+	if mini_attempts >= 5:
+		mini.hide()
+		mini.queue_free()
+		_cancel_game()
+		if _act("game"):
+			world.react()
+			_say("这次接住了 %d 个光点。我把一起玩的经历留下了。" % mini_hits)
+
+func _update_score() -> void:
+	ui.mini_score.text = "尝试 %d / 5    ·    接住 %d" % [mini_attempts, mini_hits]
+
+func _cancel_game() -> void:
+	mini_active = false
+
+func _open_save() -> void:
+	if DirAccess.make_dir_recursive_absolute(save_folder) == OK:
+		OS.shell_open(save_folder)
 
 func _feedback() -> void:
-	var dialog = AcceptDialog.new()
-	dialog.title = "记下这一轮的感受"
-	dialog.min_size = Vector2i(650, 400)
-	dialog.theme = ui.root.theme
-	dialog.ok_button_text = "保存到本机"
+	var dialog = _dialog("写下试玩感受", "保存到本机", 285)
 	var field = TextEdit.new()
-	field.custom_minimum_size = Vector2(590, 285)
-	field.placeholder_text = "哪一刻最像在陪伴？哪里无聊或卡住？希望灵伴再多做什么？"
+	field.placeholder_text = "你在花园发现了什么？哪一刻最想继续相处？"
+	field.custom_minimum_size.y = 150
 	dialog.add_child(field)
 	dialog.confirmed.connect(func():
-		var filename = "feedback-%s.txt" % str(Time.get_unix_time_from_system()).replace(".", "-")
-		var file = FileAccess.open(save_folder.path_join(filename), FileAccess.WRITE)
+		DirAccess.make_dir_recursive_absolute(save_folder)
+		var path = save_folder.path_join("feedback-%d.txt" % int(Time.get_unix_time_from_system() * 1000))
+		var file = FileAccess.open(path, FileAccess.WRITE)
 		if file == null:
-			_say("反馈还没能保存，请稍后再试。")
-		else:
-			file.store_string(field.text)
-			file.flush()
-			var success = file.get_error() == OK
-			file.close()
-			_say("反馈已保存在本机存档文件夹。谢谢你告诉我。" if success else "反馈保存失败，请稍后再试。")
-		dialog.queue_free())
-	dialog.canceled.connect(func(): dialog.queue_free())
-	ui.root.add_child(dialog)
-	dialog.popup_centered()
+			_say("暂时没能保存反馈。")
+			return
+		file.store_string(field.text)
+		file.flush()
+		_say("反馈已留在本机存档目录。" if file.get_error() == OK else "反馈暂未完整保存。")
+		file.close())
+	dialog.popup_centered(dialog.size)
+
+func _choose_legacy() -> void:
+	var picker = FileDialog.new()
+	picker.title = "选择 V0.1 的「灵伴存档」文件夹"
+	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
+	picker.access = FileDialog.ACCESS_FILESYSTEM
+	picker.theme = ui.root.theme
+	if not legacy_hint.is_empty() and DirAccess.dir_exists_absolute(legacy_hint):
+		picker.current_dir = legacy_hint
+	ui.root.add_child(picker)
+	picker.dir_selected.connect(func(folder):
+		_import_legacy(folder)
+		picker.queue_free())
+	picker.canceled.connect(picker.queue_free)
+	picker.popup_centered_clamped(Vector2i(650, 480), 0.9)
+
+func _import_legacy(folder: String) -> bool:
+	var before = game.data
+	if not game.import_legacy(folder):
+		_say("这处没有找到可读取的 V0.1 进度。请选择旧版目录里的「灵伴存档」。")
+		return false
+	if not game.save_to(save_folder):
+		game.data = before
+		_say("新目录暂时无法保存，旧档还在原来的位置。")
+		return false
+	_say("欢迎回来，%s。旧手记已经带过来，花园从新的一页开始。" % game.data.name)
+	_advance(_now(), true)
+	_refresh()
+	return true

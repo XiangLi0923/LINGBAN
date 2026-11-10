@@ -1,8 +1,18 @@
 extends SceneTree
 
 func _initialize() -> void:
-	var output = ProjectSettings.globalize_path("res://../builds/lingban-test-0.1")
-	DirAccess.make_dir_recursive_absolute(output)
+	var output = ProjectSettings.globalize_path("res://../builds/lingban-test-0.2")
+	if "--staging" in OS.get_cmdline_user_args():
+		output = ProjectSettings.globalize_path("res://qa/staging")
+	if FileAccess.file_exists(output.path_join("Lingban.pck")):
+		push_error("Package already exists. Choose a clean build directory.")
+		quit(1)
+		return
+	if DirAccess.make_dir_recursive_absolute(output) != OK:
+		push_error("Could not create package directory.")
+		quit(1)
+		return
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://qa"))
 	var binary_settings = ProjectSettings.globalize_path("res://qa/project.binary")
 	var error = ProjectSettings.save_custom(binary_settings)
 	if error != OK:
@@ -13,7 +23,7 @@ func _initialize() -> void:
 	error = packer.pck_start(output.path_join("Lingban.pck"))
 	if error == OK:
 		error = packer.add_file("project.binary", binary_settings)
-	for filename in ["main.tscn", "main.gd", "state.gd", "world.gd"]:
+	for filename in ["main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd", "art/home.png", "art/garden.png"]:
 		if error == OK:
 			error = packer.add_file(filename, ProjectSettings.globalize_path("res://" + filename))
 	if error == OK:

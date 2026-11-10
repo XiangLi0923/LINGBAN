@@ -5,22 +5,25 @@ const TRIP_SECONDS = 30.0
 const MAX_OFFLINE_EVENTS = 3
 const MAX_OFFLINE_SECONDS = 86400.0
 const ROUTE_NAMES = {"garden": "花园观察", "workshop": "工坊尝试", "square": "广场交换发现"}
+const Garden = preload("res://garden.gd")
 var data: Dictionary = fresh()
 var sequence = 0
 var load_notice = ""
 var storage_prefix = "companion"
 
 func fresh() -> Dictionary:
-	return {"version": 1, "created": false, "name": "小蓝", "color": "#8ac9db",
+	return {"version": 2, "created": false, "name": "小蓝", "color": "#8ac9db",
 		"care": 0, "games": 0, "visits": 0, "nature": 0, "craft": 0,
 		"style": "brief", "form": "base", "previous_form": "base", "evolved": false,
-		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1}
+		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1, "garden": Garden.fresh()}
 
 func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 	if now < 0:
 		now = Time.get_unix_time_from_system()
 	if kind != "create" and not data.created:
 		return {"ok": false, "text": "先给灵伴一个名字吧。"}
+	if kind.begins_with("garden_"):
+		return Garden.act(data, kind, args, now)
 	match kind:
 		"create":
 			if data.created:
@@ -91,9 +94,14 @@ func _forget_key(key: String) -> void:
 		data.style = "brief"
 
 func can_evolve() -> bool:
-	return not data.evolved and (data.nature > 0 or data.craft > 0) and data.games > 0 and data.visits > 0
+	return not data.evolved and has_preference() and data.games > 0 and data.visits > 0
+
+func has_preference() -> bool:
+	return data.nature > 0 or data.craft > 0 or not data.garden.intent.is_empty()
 
 func candidate_form() -> String:
+	if not data.garden.intent.is_empty():
+		return "leaf" if data.garden.intent.key == "wild" else "star"
 	return "leaf" if data.nature >= data.craft else "star"
 
 func reconcile(now: float) -> int:
@@ -107,6 +115,8 @@ func reconcile(now: float) -> int:
 
 func _finish_trip(count: int, mode: String) -> void:
 	var route = str(data.trip.route)
+	if data.trip.get("legacy", false):
+		mode = "V0.1 旧行程 · " + mode
 	for i in range(count):
 		var id = int(data.next_event)
 		var npc = "小灰" if id % 2 == 1 else "小蓝"
@@ -142,6 +152,9 @@ func describe(event: Dictionary) -> String:
 	return "%s 带回了%s！" % [event.fact, event.item]
 
 func local_reply(text: String) -> Dictionary:
+	var garden_reply = Garden.say(text)
+	if not garden_reply.is_empty():
+		return garden_reply
 	var candidates = []
 	if not ("不喜欢" in text or "讨厌" in text):
 		if "花" in text or "自然" in text or "植物" in text:
@@ -179,52 +192,90 @@ func save_to(folder: String) -> bool:
 		sequence = next_sequence
 	return success
 
-func load_from(folder: String) -> bool:
-	var best: Dictionary = {}
-	var present = false
-	var damaged = false
-	for slot in range(2):
-		var path = folder.path_join("%s-%d.json" % [storage_prefix, slot])
-		if not FileAccess.file_exists(path):
-			continue
-		present = true
-		var parser = JSON.new()
-		if parser.parse(FileAccess.get_file_as_string(path)) != OK:
-			damaged = true
-			continue
-		var envelope = parser.data
-		if not envelope is Dictionary or not envelope.get("payload") is String or not envelope.get("sequence") is float:
-			damaged = true
-			continue
-		if envelope.get("sha256", "") != envelope.payload.sha256_text():
-			damaged = true
-			continue
-		var payload_parser = JSON.new()
-		if payload_parser.parse(envelope.payload) != OK:
-			damaged = true
-			continue
-		var candidate = payload_parser.data
-		if not _valid(candidate):
-			damaged = true
-			continue
-		if best.is_empty() or envelope.sequence > best.sequence:
-			best = envelope
-	if best.is_empty():
-		if present:
-			load_notice = "已有存档无法读取，原文件保留。本次新进度将存入单独的恢复档。"
-			storage_prefix = "recovery-%s" % str(Time.get_unix_time_from_system()).replace(".", "-")
+func load_from(folder: String, legacy_only: bool = false) -> bool:
+	if not DirAccess.dir_exists_absolute(folder):
 		return false
-	data = JSON.parse_string(best.payload)
+	var normal = _read_pair(folder, "companion", legacy_only)
+	var best: Dictionary = normal.best
+	if best.is_empty():
+		var prefixes = []
+		for filename in DirAccess.get_files_at(folder):
+			if filename.begins_with("recovery-") and (filename.ends_with("-0.json") or filename.ends_with("-1.json")):
+				var prefix = filename.left(filename.length() - 7)
+				if prefix not in prefixes:
+					prefixes.append(prefix)
+		prefixes.sort()
+		prefixes.reverse()
+		for prefix in prefixes:
+			var recovery = _read_pair(folder, prefix, legacy_only)
+			if not recovery.best.is_empty():
+				best = recovery.best
+				storage_prefix = prefix
+				load_notice = "已接续上次单独保存的恢复进度。"
+				break
+		if best.is_empty() and (normal.present or not prefixes.is_empty()):
+			load_notice = "旧存档暂时无法读取，原文件保留。新进度会另存为恢复档。"
+			storage_prefix = "recovery-%016d" % int(Time.get_unix_time_from_system() * 1000000.0)
+	if best.is_empty():
+		return false
+	data = best.payload
 	sequence = int(best.sequence)
-	if damaged:
+	if int(data.version) == 1:
+		data.version = 2
+		data.garden = Garden.fresh()
+		if not data.trip.is_empty():
+			data.trip.legacy = true
+	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"
 	return true
+
+func import_legacy(folder: String) -> bool:
+	if data.created:
+		return false
+	var previous = get_script().new()
+	if not previous.load_from(folder, true) or not previous.data.created:
+		return false
+	data = previous.data
+	return true
+
+func _read_pair(folder: String, prefix: String, legacy_only: bool) -> Dictionary:
+	var result = {"best": {}, "present": false, "damaged": false}
+	for slot in range(2):
+		var path = folder.path_join("%s-%d.json" % [prefix, slot])
+		if not FileAccess.file_exists(path):
+			continue
+		result.present = true
+		var candidate = _read_file(path, legacy_only)
+		if candidate.is_empty():
+			result.damaged = true
+			continue
+		if result.best.is_empty() or candidate.sequence > result.best.sequence:
+			result.best = candidate
+	return result
+
+func _read_file(path: String, legacy_only: bool) -> Dictionary:
+	var parser = JSON.new()
+	if parser.parse(FileAccess.get_file_as_string(path)) != OK:
+		return {}
+	var envelope = parser.data
+	if not envelope is Dictionary or not envelope.get("payload") is String or not envelope.get("sequence") is float:
+		return {}
+	if not is_finite(envelope.sequence) or envelope.sequence < 1 or envelope.sequence >= 1000000000 or floorf(envelope.sequence) != envelope.sequence:
+		return {}
+	if envelope.get("sha256", "") != envelope.payload.sha256_text() or parser.parse(envelope.payload) != OK:
+		return {}
+	var candidate = parser.data
+	if not _valid(candidate) or (legacy_only and int(candidate.version) != 1):
+		return {}
+	return {"sequence": int(envelope.sequence), "payload": candidate}
 
 func _valid(value: Variant) -> bool:
 	if not value is Dictionary:
 		return false
 	var defaults = fresh()
 	for key in defaults:
+		if key == "garden":
+			continue
 		if not value.has(key):
 			return false
 		var expected = typeof(defaults[key])
@@ -234,7 +285,9 @@ func _valid(value: Variant) -> bool:
 				return false
 		elif expected != actual:
 			return false
-	if int(value.version) != 1 or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
+	if (value.version != 1 and value.version != 2) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
+		return false
+	if int(value.version) == 2 and not Garden.valid(value.get("garden")):
 		return false
 	if value.events.size() > 30 or value.memories.size() > 20:
 		return false
