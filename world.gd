@@ -3,6 +3,7 @@ extends Control
 signal touched
 signal plot_selected(plot: String)
 signal guest_touched
+signal memory_selected(key: String)
 const Pet = preload("res://companion.gd")
 const Garden = preload("res://garden.gd")
 const WILD = Vector2(0.66, 0.78)
@@ -36,6 +37,7 @@ var guest_foot = Vector2.ZERO
 var guest_radius = 0.0
 var drew_guest_objects = {"leafnote": false, "stoneart": false}
 var paper_font: Font
+var memory_areas = {}
 
 func _ready() -> void:
 	clip_contents = true
@@ -78,6 +80,7 @@ func _time() -> float:
 	return now_override if now_override >= 0.0 else Time.get_unix_time_from_system()
 
 func _draw() -> void:
+	memory_areas = {}
 	if size.x <= 1 or size.y <= 1:
 		return
 	draw_rect(Rect2(Vector2.ZERO, size), Color("d1c699"))
@@ -162,6 +165,7 @@ func _draw_collection(g: Dictionary, unit: float) -> void:
 	var u = clampf(unit, 22.0, 45.0)
 	var origin = _at(Vector2(0.22, 0.54))
 	origin.x = clampf(origin.x, u * 1.1, size.x - u * 1.1)
+	_memory_area("collection", Rect2(origin - Vector2(maxf(22, u * 1.1), maxf(22, u * 0.7)), Vector2(maxf(44, u * 2.2), maxf(44, u * 1.4))))
 	Pet.ellipse(self, origin + Vector2(0, u * 0.10), Vector2(u * 1.02, u * 0.38), Color("d5bd89"), Color("9c845d"), 0.05)
 	if drew_collection.leaf:
 		var leaf = origin + Vector2(-u * 0.27, -u * 0.14)
@@ -211,15 +215,17 @@ func _draw_guest(g: Dictionary, plan: Dictionary, now: float) -> void:
 func _draw_guest_objects(g: Dictionary, unit: float) -> void:
 	if g.guest.leafnote:
 		var origin = _at(WILD) + Vector2(unit * 1.85, -unit * 0.25)
-		origin.x = clampf(origin.x, unit, size.x - unit * 0.55)
+		origin.x = clampf(origin.x, unit, size.x - maxf(22, unit * 0.55))
 		draw_line(origin + Vector2(0, unit * 0.3), origin - Vector2(0, unit * 1.25), Color("796344"), 2, true)
 		var leaf = origin - Vector2(0, unit * 0.75)
+		_memory_area("leafnote", Rect2(leaf - Vector2(22, 22), Vector2(44, 44)))
 		Pet.ellipse(self, leaf, Vector2(0.22, 0.44) * unit, Color("b9a060"), Color("796b43"), 0.07, 0.25)
 		draw_line(leaf + Vector2(-0.08, 0.37) * unit, leaf + Vector2(0.09, -0.34) * unit, Color("796b43"), 1.2, true)
 		draw_arc(leaf - Vector2(0, unit * 0.39), unit * 0.13, 0, TAU, 16, Color("87643f"), 1.1, true)
 	if g.guest.stoneart:
 		var origin = _at(PATH) + Vector2(-unit * 0.3, unit * 0.80)
 		origin.x = clampf(origin.x, unit, size.x - unit)
+		_memory_area("stoneart", Rect2(origin - Vector2(maxf(22, unit * 0.9), 22), Vector2(maxf(44, unit * 1.8), 44)))
 		Pet.ellipse(self, origin, Vector2(0.83, 0.37) * unit, Color(0.40, 0.36, 0.22, 0.15))
 		for i in range(7):
 			var angle = i * TAU / 7
@@ -300,6 +306,7 @@ func _flower(base: Vector2, length: float, i: int, petal_tint: Color = Color.TRA
 func _draw_keepsake(origin: Vector2, unit: float) -> void:
 	var u = clampf(unit, 23.0, 47.0)
 	var sheet = Rect2(origin - Vector2(1.1, 1.55) * u, Vector2(2.2, 2.65) * u)
+	_memory_area("flower", sheet)
 	draw_rect(Rect2(sheet.position + Vector2(3, 5), sheet.size), Color(0.26, 0.20, 0.12, 0.15))
 	draw_rect(sheet, Color("f4e5bf"))
 	draw_rect(sheet, Color("a8946c"), false, 1.2)
@@ -315,9 +322,17 @@ func _draw_keepsake(origin: Vector2, unit: float) -> void:
 		var start = origin + Vector2(-0.71, 0.62 + i * 0.14) * u
 		draw_line(start, start + Vector2((1.30 - i * 0.19) * u, 0), Color("bba881"), 1.0, true)
 
+func _memory_area(key: String, rect: Rect2) -> void:
+	memory_areas[key] = rect.intersection(Rect2(Vector2.ZERO, size))
+
 func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
+	for key in memory_areas:
+		if memory_areas[key].has_point(event.position):
+			memory_selected.emit(key)
+			accept_event()
+			return
 	if drew_guest and event.position.distance_to(guest_foot - Vector2(0, guest_radius * 0.78)) < guest_radius:
 		guest_touched.emit()
 		accept_event()

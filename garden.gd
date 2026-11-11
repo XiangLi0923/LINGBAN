@@ -15,10 +15,53 @@ const ACTION = {"observe": "停下来观察", "seed": "留下种牌", "sprout": 
 	"collectleaf": "找一片落叶", "collectstone": "挑一颗小石"}
 const GUEST_ACTIONS = ["meet", "leafnote", "stoneart", "goodbye"]
 const COLLECT = {"collectleaf": "leaf", "collectstone": "stone"}
+const OBJECT_NAMES = {"leaf": "窗边落叶", "stone": "窗边小石", "flower": "小屋花笺", "leafnote": "花角叶签", "stoneart": "路边石子画"}
+const OBJECT_ACTION = {"collectleaf": "leaf", "collectstone": "stone", "press": "flower", "leafnote": "leafnote", "stoneart": "stoneart"}
+const MAX_FAVORITES = 6
 
 static func fresh() -> Dictionary:
 	return {"wild": 0, "tidy": false, "round": 0, "intent": {}, "shared": {}, "allowed": false,
-		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0, "guest": fresh_guest(), "wishes": fresh_wishes()}
+		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0, "guest": fresh_guest(), "wishes": fresh_wishes(), "album": fresh_album()}
+
+static func fresh_album() -> Dictionary:
+	return {"objects": {}, "favorites": []}
+
+static func owns_object(g: Dictionary, key: String) -> bool:
+	if key in ["leaf", "stone"]:
+		return g.wishes[key]
+	if key in ["leafnote", "stoneart"]:
+		return g.guest[key]
+	return key == "flower" and int(g.round) > 0
+
+static func _remember_object(g: Dictionary, record: Dictionary) -> void:
+	if not OBJECT_ACTION.has(record.action):
+		return
+	var key: String = OBJECT_ACTION[record.action]
+	if owns_object(g, key) and (key == "flower" or not record.before.get(key, false)):
+		g.album.objects[key] = record.duplicate(true)
+
+static func migrate_album(g: Dictionary) -> void:
+	g.album = fresh_album()
+	for record in g.records:
+		_remember_object(g, record)
+
+static func object_memory(g: Dictionary, key: String) -> Dictionary:
+	return g.album.objects.get(key, {}) if owns_object(g, key) else {}
+
+static func is_favorite(g: Dictionary, id: int) -> bool:
+	for record in g.album.favorites:
+		if int(record.id) == id:
+			return true
+	return false
+
+static func memory_change(record: Dictionary) -> String:
+	if record.action in COLLECT:
+		return "窗边多了" + ("一片落叶。" if record.action == "collectleaf" else "一颗小石。")
+	if record.action == "leafnote":
+		return "花角旁从没有叶签，到挂起了我们做的叶签。"
+	if record.action == "stoneart":
+		return "路边从没有石子画，到多了一圈我们摆的石子。"
+	return "小屋留下这茬花的花笺，种牌旁又留出了下一茬的位置。"
 
 static func fresh_wishes() -> Dictionary:
 	return {"leaf": false, "stone": false, "show_leaf": true, "show_stone": true, "later_after": 0}
@@ -116,6 +159,22 @@ static func act(data: Dictionary, kind: String, args: Dictionary, now: float) ->
 	if kind in ["garden_observe", "garden_delegate", "garden_water", "garden_press"] and guest_here(g, now):
 		return _result(false, "小灰还在花园。先和它做点什么，或说声下次见吧。")
 	match kind:
+		"garden_pin":
+			var record = object_memory(g, str(args.get("key", "")))
+			if record.is_empty() or int(record.id) != int(args.get("id", -1)):
+				return _result(false, "这件物件还没有可珍藏的详细来历，或当前回忆已更新。")
+			if is_favorite(g, int(record.id)):
+				return _result(false, "这页已经在珍藏里。")
+			if g.album.favorites.size() >= MAX_FAVORITES:
+				return _result(false, "六页珍藏已经放满。先收起一页，再留下这次相处吧。")
+			g.album.favorites.append(record.duplicate(true))
+			return _result(true, "这页留下来了，可以从手记里的珍藏再看。")
+		"garden_unpin":
+			var id = int(args.get("id", -1))
+			if not is_favorite(g, id):
+				return _result(false, "这页已经不在珍藏里。")
+			g.album.favorites = g.album.favorites.filter(func(record): return int(record.id) != id)
+			return _result(true, "已移出珍藏，物件和现有手记保留。")
 		"garden_wish", "garden_wish_later":
 			var proposal = wish(data)
 			if proposal.is_empty() or int(args.get("source", -1)) != int(proposal.source) or str(args.get("action", "")) != proposal.action:
@@ -320,6 +379,7 @@ static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 	record.offline = catch_up
 	g.next_id = int(g.next_id) + 1
 	g.records.append(record)
+	_remember_object(g, record)
 	if g.records.size() > MAX_RECORDS:
 		g.records.pop_front()
 	if record.mode == "together" and g.shared.is_empty():
@@ -334,6 +394,8 @@ static func _snapshot(g: Dictionary) -> Dictionary:
 static func mode_text(record: Dictionary) -> String:
 	if record.action in COLLECT:
 		return "陪灵伴实现小念头" if record.mode == "together" else "只同意这一次自己去"
+	if record.mode == "together" and record.action != "observe":
+		return "共同参与"
 	return MODE[record.mode]
 
 static func plan_text(plan: Dictionary) -> String:
@@ -359,7 +421,7 @@ static func result_text(record: Dictionary) -> String:
 		"press": return "小屋里多了一页花笺，种牌旁又留出了一角。"
 	return "在%s一起看了一会儿。" % PLOT[record.plot] if record.mode == "together" else "在%s停下来观察了一会儿。" % PLOT[record.plot]
 
-static func valid(g: Variant, schema: int = 5) -> bool:
+static func valid(g: Variant, schema: int = 6) -> bool:
 	if not g is Dictionary or not _plots_valid(g):
 		return false
 	if schema == 2 and g.wild > 2:
@@ -402,11 +464,26 @@ static func valid(g: Variant, schema: int = 5) -> bool:
 	if not g.plan.is_empty() and not _action_valid(g.plan):
 		return false
 	for record in g.records:
-		if not record is Dictionary or not _action_valid(record) or not _number(record.get("id")) or not record.get("offline") is bool:
+		if not _record_valid(record):
 			return false
-		if not _plots_valid(record.get("before")) or not _plots_valid(record.get("after")):
+	if schema >= 6:
+		if not g.get("album") is Dictionary or not g.album.get("objects") is Dictionary or not g.album.get("favorites") is Array:
 			return false
+		if g.album.favorites.size() > MAX_FAVORITES:
+			return false
+		for key in g.album.objects:
+			var record = g.album.objects[key]
+			if not OBJECT_NAMES.has(key) or not _record_valid(record) or OBJECT_ACTION.get(record.action, "") != key:
+				return false
+		var seen_ids = {}
+		for record in g.album.favorites:
+			if not _record_valid(record) or not OBJECT_ACTION.has(record.action) or seen_ids.has(int(record.id)):
+				return false
+			seen_ids[int(record.id)] = true
 	return true
+
+static func _record_valid(record: Variant) -> bool:
+	return record is Dictionary and _action_valid(record) and _number(record.get("id")) and record.id >= 1 and floorf(float(record.id)) == float(record.id) and record.get("offline") is bool and _plots_valid(record.get("before")) and _plots_valid(record.get("after"))
 
 static func _plots_valid(g: Variant) -> bool:
 	if not g is Dictionary:

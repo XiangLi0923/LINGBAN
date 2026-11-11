@@ -158,7 +158,7 @@ func _build() -> void:
 	var brand = _line(header, "灵伴", 31, INK, true)
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
 	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ui.edition = _line(header, "叶间绘本    /    试玩 0.5", 14, MUTED)
+	ui.edition = _line(header, "叶间绘本    /    试玩 0.6", 14, MUTED)
 	ui.edition.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ui.edition.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var space = Control.new()
@@ -200,6 +200,7 @@ func _build() -> void:
 	world.touched.connect(_touch_companion)
 	world.plot_selected.connect(_select_plot)
 	world.guest_touched.connect(_greet_guest)
+	world.memory_selected.connect(_open_memory)
 	ui.scene_tools = _row(illustration)
 	var wild = _button(ui.scene_tools, "野花角", func(): _select_plot("wild"), "spot_wild")
 	wild.toggle_mode = true
@@ -248,7 +249,7 @@ func _build_create(panel: VBoxContainer) -> void:
 	ui.colors = colors
 	_button(panel, "开始相处", _create, "create")
 	name_field.text_submitted.connect(func(_value): _create())
-	_button(panel, "带入 0.1—0.4 存档…", _choose_legacy, "legacy")
+	_button(panel, "带入 0.1—0.5 存档…", _choose_legacy, "legacy")
 
 func _build_home(panel: VBoxContainer) -> void:
 	ui.home_panel = panel
@@ -269,6 +270,7 @@ func _build_home(panel: VBoxContainer) -> void:
 	var collection_buttons = _row(panel)
 	_button(collection_buttons, "", func(): _toggle_collection("leaf"), "display_leaf")
 	_button(collection_buttons, "", func(): _toggle_collection("stone"), "display_stone")
+	_button(panel, "看看物件的来历", func(): _open_memory("objects"), "home_memory")
 	var care = _row(panel)
 	_button(care, "摸摸头", _touch_companion, "pet")
 	_button(care, "喂果冻", func(): _act("feed", {"food": "果冻"}), "feed")
@@ -304,9 +306,11 @@ func _build_garden(panel: VBoxContainer) -> void:
 	_button(preferences, "说说花园意向", _show_intents, "offer")
 	_button(preferences, "移除意向", func(): _act("garden_forget"), "forget")
 	ui.intent_text = _line(panel, "", 14, MUTED)
+	_button(panel, "回想叶签和石子画", func(): _open_memory("garden"), "garden_memory")
 
 func _build_journal(panel: VBoxContainer) -> void:
 	ui.journal_panel = panel
+	_button(panel, "翻开珍藏页", func(): _open_memory("favorites"), "favorites")
 	ui.journal = _column(panel, 12)
 
 func _build_talk(panel: VBoxContainer) -> void:
@@ -583,7 +587,102 @@ func _refresh() -> void:
 	world.now_override = manual_time
 	world.show_world(d, "garden" if garden_view else "home", selected if garden_view else "")
 	_refresh_wish()
-	ui.footer.text = "叶间绘本 0.5   ·   进度已留在本机"
+	ui.home_memory.visible = _has_memory_object()
+	ui.garden_memory.visible = g.guest.leafnote or g.guest.stoneart
+	ui.favorites.text = "翻开珍藏页（%d／%d）" % [g.album.favorites.size(), Garden.MAX_FAVORITES]
+	ui.home_caption.text = "点灵伴打个招呼；点窗边小物或花笺，回想它的来历。" if _has_memory_object() else "窗边的小屋  ·  点击灵伴，和它打个招呼。"
+	ui.footer.text = "叶间绘本 0.6   ·   进度已留在本机"
+
+func _has_memory_object() -> bool:
+	for key in Garden.OBJECT_NAMES:
+		if Garden.owns_object(game.data.garden, key):
+			return true
+	return false
+
+func _open_memory(group: String) -> void:
+	if not game.data.created:
+		return
+	if is_instance_valid(ui.get("memory_dialog")):
+		ui.memory_dialog.hide()
+		ui.memory_dialog.queue_free()
+	var entries = []
+	if group == "favorites":
+		for record in game.data.garden.album.favorites:
+			entries.append({"key": Garden.OBJECT_ACTION[record.action], "record": record.duplicate(true)})
+	else:
+		for key in Garden.OBJECT_NAMES:
+			if not Garden.owns_object(game.data.garden, key):
+				continue
+			if group == "collection" and key not in ["leaf", "stone"]:
+				continue
+			if group == "garden" and key not in ["leafnote", "stoneart"]:
+				continue
+			entries.append({"key": key, "record": Garden.object_memory(game.data.garden, key).duplicate(true)})
+	ui.memory_entries = entries
+	ui.memory_group = group
+	var dialog = _dialog("珍藏的回忆" if group == "favorites" else "物件的一页回忆", "合上这一页", 540)
+	ui.memory_dialog = dialog
+	var scroll = ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	dialog.add_child(scroll)
+	ui.memory_scroll = scroll
+	var panel = _column(scroll, 9)
+	var picker = OptionButton.new()
+	picker.custom_minimum_size.y = 44
+	picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	picker.clip_text = true
+	panel.add_child(picker)
+	ui.memory_picker = picker
+	var initial = 0
+	for i in range(entries.size()):
+		picker.add_item(("第 %d 页 · " % (i + 1) if group == "favorites" else "") + Garden.OBJECT_NAMES[entries[i].key])
+		if entries[i].key == group:
+			initial = i
+	ui.memory_heading = _line(panel, "", 24, INK, true)
+	ui.memory_mode = _line(panel, "", 14, MUTED)
+	_rule(panel)
+	ui.memory_fact = _line(panel, "", 17)
+	ui.memory_reason = _line(panel, "", 15, MUTED)
+	ui.memory_change = _line(panel, "", 15, MUTED)
+	ui.memory_pin = _button(panel, "珍藏这一页", _toggle_memory_favorite)
+	ui.memory_notice = _line(panel, "", 14, MUTED)
+	picker.item_selected.connect(_show_memory_entry)
+	picker.disabled = entries.is_empty()
+	if not entries.is_empty():
+		picker.select(initial)
+	_show_memory_entry(initial)
+	dialog.popup_centered(dialog.size)
+
+func _show_memory_entry(index: int) -> void:
+	ui.memory_index = index
+	ui.memory_notice.text = ""
+	var entries: Array = ui.memory_entries
+	var entry = entries[index] if index >= 0 and index < entries.size() else {}
+	var record: Dictionary = entry.get("record", {})
+	ui.memory_heading.text = Garden.OBJECT_NAMES[entry.key] if not entry.is_empty() else "还没有珍藏的回忆"
+	ui.memory_fact.text = Garden.result_text(record) if not record.is_empty() else ("物件还在，但详细来历没有保留下来。" if not entry.is_empty() else "点一件留下来的小物，选「珍藏这一页」，就能在这里重读。")
+	ui.memory_mode.text = "%s · %s%s" % [Garden.mode_text(record), Garden.PLOT[record.plot], " · 按离线时段推演" if record.offline else ""] if not record.is_empty() else ""
+	ui.memory_reason.text = "当时为什么\n" + str(record.reason) if not record.is_empty() else ""
+	ui.memory_change.text = "留下的变化\n" + Garden.memory_change(record) if not record.is_empty() else ""
+	ui.memory_pin.disabled = record.is_empty()
+	ui.memory_pin.text = "移出珍藏" if not record.is_empty() and Garden.is_favorite(game.data.garden, int(record.id)) else "珍藏这一页"
+	ui.memory_scroll.scroll_vertical = 0
+
+func _toggle_memory_favorite() -> void:
+	var entries: Array = ui.memory_entries
+	var index: int = ui.memory_index
+	if index < 0 or index >= entries.size() or entries[index].record.is_empty():
+		return
+	var entry: Dictionary = entries[index]
+	var id = int(entry.record.id)
+	var removing = Garden.is_favorite(game.data.garden, id)
+	var success = _act("garden_unpin" if removing else "garden_pin", {"key": entry.key, "id": id})
+	if success and ui.memory_group == "favorites":
+		_open_memory("favorites")
+	else:
+		_show_memory_entry(index)
+		ui.memory_notice.text = ui.speech.text
 
 func _refresh_wish() -> void:
 	var g: Dictionary = game.data.garden
@@ -935,7 +1034,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 0.1—0.4 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1—0.5 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -951,7 +1050,7 @@ func _choose_legacy() -> void:
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
 	if not game.import_previous(folder):
-		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.4 的「灵伴存档」。")
+		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.5 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before

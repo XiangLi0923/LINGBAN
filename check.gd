@@ -70,10 +70,13 @@ func _run() -> void:
 	_check_v03_import()
 	_check_wish_rules()
 	_check_v04_import()
+	_check_album_rules()
+	_check_v05_import()
 	await _check_windows()
 	await _check_wild_view()
 	await _check_guest_ui()
 	await _check_wish_ui()
+	await _check_album_ui()
 	if "--live-clock" in OS.get_cmdline_user_args():
 		await _check_real_timer()
 	print("CHECK RESULT passed=", checks, " failed=", failures)
@@ -196,7 +199,7 @@ func _check_v02_import() -> void:
 	var source = path.path_join("companion-1.json")
 	var hash = FileAccess.get_sha256(source)
 	var next = State.new()
-	require(next.import_previous(path) and next.data.version == 5 and next.data.garden.round == 0 and
+	require(next.import_previous(path) and next.data.version == 6 and next.data.garden.round == 0 and
 		next.data.name == "第二版的伙伴" and next.data.color == previous.data.color and
 		next.data.garden.intent.key == "wild", "a V0.2 companion retains its garden, color and confirmed memory")
 	require(Garden.advance(next.data, 40) and next.data.garden.wild == 1 and not Garden.advance(next.data, 40),
@@ -500,6 +503,11 @@ func _check_real_timer() -> void:
 	require(scene.game.data.garden.wishes.leaf and not scene.game.data.garden.allowed and
 		scene.game.data.garden.records.back().action == "collectleaf",
 		"real-time one-off wish completes and preserves the absence of ongoing permission")
+	scene._open_memory("leaf")
+	scene.ui.memory_pin.pressed.emit()
+	var reopened = State.new()
+	require(reopened.load_from(scene.save_folder) and reopened.data.garden.album.favorites.size() == 1 and
+		reopened.data.garden.album.favorites[0].action == "collectleaf", "a real-time completed activity can be read and kept through the normal memory UI")
 	scene.queue_free()
 	await process_frame
 
@@ -590,7 +598,7 @@ func _check_v03_import() -> void:
 	var file = folder.path_join("companion-1.json")
 	var digest = FileAccess.get_sha256(file)
 	var imported = State.new()
-	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 5 and
+	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 6 and
 		imported.data.garden.round == 2 and imported.data.garden.guest.visits == 0, "V0.3 migration preserves keepsakes and creates an unvisited resident state")
 	require(Garden.advance(imported.data, 24) and imported.data.garden.wild == 4 and not Garden.advance(imported.data, 24),
 		"an in-flight V0.3 action completes exactly once after migration")
@@ -804,7 +812,7 @@ func _check_v04_import() -> void:
 	var source = path.path_join("companion-1.json")
 	var digest = FileAccess.get_sha256(source)
 	var imported = State.new()
-	require(imported.import_previous(path) and imported.data.version == 5 and imported.data.garden.guest.waiting and
+	require(imported.import_previous(path) and imported.data.version == 6 and imported.data.garden.guest.waiting and
 		imported.data.garden.guest.leafnote and not imported.data.garden.wishes.leaf,
 		"V0.4 import preserves a waiting resident and does not pretend old garden objects are new home collections")
 	require(not Garden.wish(imported.data).is_empty() and imported.save_to(_fixture("v05-copy")) and
@@ -898,6 +906,210 @@ func _check_wish_ui() -> void:
 		require(scene.world.drew_collection.leaf and scene.world.drew_collection.stone, "two actual collections have distinct visible home objects")
 	require(not scene.ui.wish_panel.visible and "我们在小径" in scene.game.local_reply("刚才发生了什么").reply,
 		"completed finite wishes stop prompting and remember whether the player joined")
+	scene.queue_free()
+	await process_frame
+
+func _flower_round(state: RefCounted, start: float) -> void:
+	state.act("garden_delegate", {}, start)
+	Garden.advance(state.data, start + 4)
+	state.act("garden_water", {}, start + 5)
+	Garden.advance(state.data, start + 9)
+	state.act("garden_delegate", {}, start + 10)
+	Garden.advance(state.data, start + 14)
+	state.act("garden_press", {}, start + 15)
+	Garden.advance(state.data, start + 19)
+
+func _memory_seed() -> RefCounted:
+	var state = _wish_seed()
+	state.act("garden_wish", _wish_args(state, "delegated"), 30)
+	Garden.advance(state.data, 34)
+	state.act("garden_observe", {"plot": "tidy"}, 40)
+	Garden.advance(state.data, 44)
+	state.act("garden_delegate", {}, 45)
+	Garden.advance(state.data, 49)
+	state.act("garden_wish", _wish_args(state), 60)
+	Garden.advance(state.data, 64)
+	state.act("garden_guest_invite", {}, 70)
+	Garden.advance(state.data, 74)
+	state.act("garden_guest_make", {"action": "leafnote"}, 75)
+	Garden.advance(state.data, 79)
+	state.act("garden_guest_invite", {}, 128)
+	Garden.advance(state.data, 132)
+	state.act("garden_guest_make", {"action": "stoneart"}, 133)
+	Garden.advance(state.data, 137)
+	_flower_round(state, 150)
+	return state
+
+func _pin_object(state: RefCounted, key: String) -> Dictionary:
+	var record = Garden.object_memory(state.data.garden, key)
+	return state.act("garden_pin", {"key": key, "id": record.get("id", -1)}, 180)
+
+func _check_album_rules() -> void:
+	var state = _memory_seed()
+	var g: Dictionary = state.data.garden
+	require(g.album.objects.size() == 5 and g.album.favorites.is_empty(), "five completed objects gain exact origins without being automatically favorited")
+	var original_leaf = Garden.object_memory(g, "leafnote").duplicate(true)
+	var original_flower = Garden.object_memory(g, "flower").duplicate(true)
+	require(Garden.mode_text(original_leaf) == "共同参与" and Garden.mode_text({"action": "observe", "mode": "together"}) == "一起观察",
+		"craft participation is not mislabeled as an observation")
+	for key in Garden.OBJECT_NAMES:
+		require(_pin_object(state, key).ok, "a real object can be kept: " + key)
+	require(not _pin_object(state, "leaf").ok and g.album.favorites.size() == 5,
+		"repeated pinning does not duplicate a favorite")
+	state.act("garden_guest_invite", {}, 190)
+	Garden.advance(state.data, 194)
+	state.act("garden_guest_make", {"action": "leafnote"}, 195)
+	Garden.advance(state.data, 199)
+	require(Garden.object_memory(g, "leafnote").id == original_leaf.id,
+		"revisiting an existing garden object cannot replace its creation memory")
+	_flower_round(state, 210)
+	require(Garden.object_memory(g, "flower").id != original_flower.id and Garden.is_favorite(g, int(original_flower.id)),
+		"a new flower page updates the object while the old favorite retains its original event")
+	require(_pin_object(state, "flower").ok and g.album.favorites.size() == 6, "different flower memories can occupy separate favorite pages")
+	_flower_round(state, 240)
+	var before = JSON.stringify(g.album.favorites)
+	require(not _pin_object(state, "flower").ok and before == JSON.stringify(g.album.favorites),
+		"the six-page limit refuses a new favorite without displacing an existing page")
+	for i in range(40):
+		var t = 300 + i * 5
+		state.act("garden_observe", {"plot": "tidy"}, t)
+		Garden.advance(state.data, t + 4)
+	require(g.records.size() == Garden.MAX_RECORDS and g.records[0].id > original_leaf.id and
+		Garden.object_memory(g, "leafnote").id == original_leaf.id and Garden.is_favorite(g, int(original_flower.id)),
+		"object origins and favorite snapshots survive rotation of the recent ledger")
+	var fact = JSON.stringify(g.records)
+	state.act("garden_unpin", {"id": original_flower.id}, 600)
+	require(g.album.favorites.size() == 5 and fact == JSON.stringify(g.records) and g.round == 3,
+		"removing a bookmark changes neither objects nor current action records")
+	before = JSON.stringify(state.data)
+	var leaf = Garden.object_memory(g, "leaf")
+	require(leaf.reason in state.local_reply("落叶怎么来的").reply and "带回小屋窗边" in state.local_reply("落叶的来历").reply and
+		before == JSON.stringify(state.data), "named-object questions recall its own origin instead of the latest unrelated action")
+	var folder = _fixture("album")
+	state.save_to(folder)
+	var restored = State.new()
+	require(restored.load_from(folder) and restored.data.garden.album.objects.size() == 5 and restored.data.garden.album.favorites.size() == 5,
+		"object and favorite archives persist across reopening after the ledger rotates")
+	var bad = g.duplicate(true)
+	bad.album.favorites.append(bad.album.favorites[0].duplicate(true))
+	require(not Garden.valid(bad), "duplicate saved favorite identities are rejected")
+	bad = g.duplicate(true)
+	bad.album.objects.leaf = original_flower
+	require(not Garden.valid(bad), "an object archive cannot claim an unrelated action as its origin")
+	bad = g.duplicate(true)
+	bad.album.favorites[0].id = 1.5
+	require(not Garden.valid(bad), "fractional memory identities are rejected at the save boundary")
+
+func _check_v05_import() -> void:
+	for pruned in [false, true]:
+		var previous = _memory_seed()
+		if pruned:
+			previous.data.garden.records = []
+		previous.data.version = 5
+		previous.data.garden.erase("album")
+		var folder = _fixture("v05-" + str(pruned))
+		previous.save_to(folder)
+		var source = folder.path_join("companion-1.json")
+		var digest = FileAccess.get_sha256(source)
+		var imported = State.new()
+		require(imported.import_previous(folder) and imported.data.version == 6 and imported.data.garden.wishes.leaf and
+			imported.data.garden.guest.stoneart, "V0.5 object ownership migrates without affecting existing play: " + str(pruned))
+		if pruned:
+			require(imported.data.garden.album.objects.is_empty() and "详细来历没有保留下来" in imported.local_reply("花笺怎么来的").reply and
+				not _pin_object(imported, "flower").ok, "an old object without its actual source keeps an honest unavailable origin")
+		else:
+			require(imported.data.garden.album.objects.size() == 5 and imported.data.garden.album.favorites.is_empty(),
+				"retained V0.5 action facts reconstruct object origins without inventing favorites")
+		require(imported.save_to(_fixture("v06-copy")) and FileAccess.get_sha256(source) == digest, "old V0.5 source stays byte-for-byte unchanged")
+
+func _check_album_ui() -> void:
+	var scene = load("res://main.tscn").instantiate()
+	scene.manual_time = 10000
+	root.add_child(scene)
+	await process_frame
+	scene.game = _memory_seed()
+	scene.game.save_to(scene.save_folder)
+	scene._refresh()
+	if DisplayServer.get_name() != "headless":
+		await process_frame
+		await process_frame
+		var point: Vector2 = scene.world.global_position + scene.world.memory_areas.collection.get_center()
+		for pressed in [true, false]:
+			var click = InputEventMouseButton.new()
+			click.position = point
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.pressed = pressed
+			Input.parse_input_event(click)
+			Input.flush_buffered_events()
+			await process_frame
+	else:
+		scene.ui.home_memory.pressed.emit()
+	require(is_instance_valid(scene.ui.memory_dialog) and "落叶" in scene.ui.memory_fact.text and "只同意这一次" in scene.ui.memory_mode.text,
+		"clicking the window collection opens its own factual memory and participation mode")
+	var folder: String = scene.save_folder
+	scene.save_folder = folder.path_join("companion-%d.json" % (scene.game.sequence % 2))
+	scene.ui.memory_pin.pressed.emit()
+	require(scene.game.data.garden.album.favorites.is_empty() and "没有写入" in scene.ui.memory_notice.text,
+		"a failed pin save leaves the memory readable and unpinned for retry")
+	scene.save_folder = folder
+	scene.ui.memory_pin.pressed.emit()
+	require(scene.game.data.garden.album.favorites.size() == 1 and scene.ui.memory_pin.text == "移出珍藏",
+		"retry keeps the memory exactly once through the normal dialog")
+	if DisplayServer.get_name() != "headless":
+		await _capture("桌面-物件回忆.png")
+		for width in [390, 360]:
+			root.size = Vector2i(width, 844)
+			await process_frame
+			scene.ui.memory_scroll.ensure_control_visible(scene.ui.memory_pin)
+			await _capture("窄屏-%d-物件回忆.png" % width)
+			var rect: Rect2 = scene.ui.memory_pin.get_global_rect()
+			require(scene.ui.memory_dialog.size.x <= width and rect.end.x <= scene.ui.memory_dialog.size.x and
+				rect.end.y <= scene.ui.memory_scroll.get_global_rect().end.y + 1,
+				"memory text and pin action fit and scroll in width %d" % width)
+	scene.ui.memory_dialog.hide()
+	scene.ui.memory_dialog.queue_free()
+	await process_frame
+	scene.ui.tab_journal.pressed.emit()
+	scene.ui.favorites.pressed.emit()
+	require(scene.ui.memory_entries.size() == 1 and "带回小屋窗边" in scene.ui.memory_fact.text,
+		"the normal journal opens the kept page with its exact original fact")
+	scene.ui.memory_pin.pressed.emit()
+	require(scene.game.data.garden.album.favorites.is_empty() and scene.ui.memory_entries.is_empty() and scene.ui.memory_pin.disabled,
+		"removing the final favorite shows a readable empty album")
+	scene.ui.memory_dialog.hide()
+	scene.ui.memory_dialog.queue_free()
+	await process_frame
+	scene.ui.tab_garden.pressed.emit()
+	if DisplayServer.get_name() != "headless":
+		scene.ui.scroll.scroll_vertical = 0
+		await process_frame
+		await process_frame
+		var point: Vector2 = scene.world.global_position + scene.world.memory_areas.stoneart.get_center()
+		for pressed in [true, false]:
+			var touch = InputEventScreenTouch.new()
+			touch.position = point
+			touch.pressed = pressed
+			Input.parse_input_event(touch)
+			Input.flush_buffered_events()
+			await process_frame
+	else:
+		scene._open_memory("stoneart")
+	require("石子画" in scene.ui.memory_heading.text and "小灰" in scene.ui.memory_fact.text,
+		"the garden object's touch path recalls its own meeting rather than a home collection")
+	scene.ui.memory_pin.pressed.emit()
+	if DisplayServer.get_name() != "headless":
+		await _capture("窄屏-石子画的回忆.png")
+	scene.ui.memory_dialog.hide()
+	scene.ui.memory_dialog.queue_free()
+	await process_frame
+	scene.ui.tab_journal.pressed.emit()
+	scene.ui.favorites.pressed.emit()
+	if DisplayServer.get_name() != "headless":
+		root.size = Vector2i(1280, 800)
+		await _capture("桌面-珍藏页.png")
+	var restored = State.new()
+	require(restored.load_from(folder) and restored.data.garden.album.favorites.size() == 1 and
+		restored.data.garden.album.favorites[0].action == "stoneart", "the normal add-remove-add album flow survives reopening")
 	scene.queue_free()
 	await process_frame
 
