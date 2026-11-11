@@ -13,7 +13,7 @@ var storage_prefix = "companion"
 var loaded_version = 0
 
 func fresh() -> Dictionary:
-	return {"version": 3, "created": false, "name": "小蓝", "color": "#8ac9db",
+	return {"version": 4, "created": false, "name": "小蓝", "color": "#8ac9db",
 		"care": 0, "games": 0, "visits": 0, "nature": 0, "craft": 0,
 		"style": "brief", "form": "base", "previous_form": "base", "evolved": false,
 		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1, "garden": Garden.fresh()}
@@ -25,6 +25,8 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 		return {"ok": false, "text": "先给灵伴一个名字吧。"}
 	if kind.begins_with("garden_"):
 		return Garden.act(data, kind, args, now)
+	if kind in ["pet", "feed", "game", "depart"] and Garden.guest_here(data.garden, now):
+		return {"ok": false, "text": "我陪小灰在花园，等我们说完下次见再来。"}
 	match kind:
 		"create":
 			if data.created:
@@ -180,12 +182,22 @@ func local_reply(text: String) -> Dictionary:
 
 func reply_about_garden(text: String) -> String:
 	var asks_why = Garden._any(text, ["为什么", "为啥", "怎么想", "怎么决定", "怎么选"])
-	var asks_story = Garden._any(text, ["刚才", "后来呢", "今天做", "发生了", "今天的事", "见闻", "经历", "然后呢"])
+	var asks_guest = Garden._any(text, ["小灰", "见到谁", "遇到谁", "来访", "客人"])
+	var asks_story = asks_guest or Garden._any(text, ["刚才", "后来呢", "今天做", "发生了", "今天的事", "见闻", "经历", "然后呢"])
 	if not asks_why and not asks_story:
 		return ""
 	if data.garden.records.is_empty():
 		return "我们还没在花园留下经历。先一起去看看吧。"
 	var record: Dictionary = data.garden.records.back()
+	if asks_guest:
+		var found = false
+		for i in range(data.garden.records.size() - 1, -1, -1):
+			if data.garden.records[i].action in Garden.GUEST_ACTIONS:
+				record = data.garden.records[i]
+				found = true
+				break
+		if not found:
+			return "小灰是住在附近的系统居民。我们还没有在这座花园里和它见过面，可以邀请它来。"
 	var result = Garden.result_text(record)
 	if asks_why:
 		return result + " " + str(record.reason)
@@ -246,7 +258,9 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 			data.trip.legacy = true
 	if not data.garden.has("round"):
 		data.garden.round = 0
-	data.version = 3
+	if not data.garden.has("guest"):
+		data.garden.guest = Garden.fresh_guest()
+	data.version = 4
 	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"
 	return true
@@ -264,7 +278,7 @@ func import_previous(folder: String) -> bool:
 	if data.created:
 		return false
 	var previous = get_script().new()
-	if not previous.load_from(folder) or previous.loaded_version not in [1, 2] or not previous.data.created:
+	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3] or not previous.data.created:
 		return false
 	data = previous.data
 	return true
@@ -316,7 +330,7 @@ func _valid(value: Variant) -> bool:
 				return false
 		elif expected != actual:
 			return false
-	if (value.version != 1 and value.version != 2 and value.version != 3) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
+	if int(value.version) not in [1, 2, 3, 4] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
 		return false
 	if int(value.version) >= 2 and not Garden.valid(value.get("garden"), int(value.version)):
 		return false

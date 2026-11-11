@@ -34,7 +34,7 @@ internal static class Launcher
                 start.UseShellExecute = false;
                 start.EnvironmentVariables["LINGBAN_DATA_PATH"] = Path.Combine(folder, "灵伴存档");
                 start.EnvironmentVariables["LINGBAN_LEGACY_PATH"] = Path.GetFullPath(
-                    Path.Combine(folder, "..", "lingban-test-0.2", "灵伴存档"));
+                    Path.Combine(folder, "..", "lingban-test-0.3", "灵伴存档"));
                 using (Process game = Process.Start(start))
                 {
                     game.WaitForExit();

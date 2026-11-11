@@ -66,8 +66,11 @@ func _run() -> void:
 	_check_import_and_recovery()
 	_check_garden_life()
 	_check_v02_import()
+	_check_guest_rules()
+	_check_v03_import()
 	await _check_windows()
 	await _check_wild_view()
+	await _check_guest_ui()
 	if "--live-clock" in OS.get_cmdline_user_args():
 		await _check_real_timer()
 	print("CHECK RESULT passed=", checks, " failed=", failures)
@@ -178,15 +181,19 @@ func _check_v02_import() -> void:
 	previous.act("garden_delegate", {}, 36)
 	previous.data.version = 2
 	previous.data.garden.erase("round")
+	previous.data.garden.erase("guest")
 	for record in previous.data.garden.records:
 		record.before.erase("round")
 		record.after.erase("round")
+		for key in ["leafnote", "stoneart"]:
+			record.before.erase(key)
+			record.after.erase(key)
 	var path = _fixture("v02")
 	previous.save_to(path)
 	var source = path.path_join("companion-1.json")
 	var hash = FileAccess.get_sha256(source)
 	var next = State.new()
-	require(next.import_previous(path) and next.data.version == 3 and next.data.garden.round == 0 and
+	require(next.import_previous(path) and next.data.version == 4 and next.data.garden.round == 0 and
 		next.data.name == "第二版的伙伴" and next.data.color == previous.data.color and
 		next.data.garden.intent.key == "wild", "a V0.2 companion retains its garden, color and confirmed memory")
 	require(Garden.advance(next.data, 40) and next.data.garden.wild == 1 and not Garden.advance(next.data, 40),
@@ -474,8 +481,222 @@ func _check_real_timer() -> void:
 	await create_timer(4.9).timeout
 	require(scene.game.data.garden.wild == 3 and scene.game.data.garden.records.back().action == "water",
 		"real-time activity finishes with one persisted watering memory")
+	scene.ui.guest_invite.pressed.emit()
+	await create_timer(4.9).timeout
+	require(scene.game.data.garden.guest.waiting and scene.ui.guest_choices.visible,
+		"real-time arrival waits for an explicit player activity choice")
+	scene.ui.guest_leaf.pressed.emit()
+	await create_timer(4.9).timeout
+	require(scene.game.data.garden.guest.leafnote and not scene.game.data.garden.guest.waiting,
+		"real-time joint resident activity persists its own garden object")
 	scene.queue_free()
 	await process_frame
+
+func _check_guest_rules() -> void:
+	var state = State.new()
+	state.act("create", {"name": "来访规则"}, 10)
+	require(not state.act("garden_guest_invite", {}, 10).ok, "resident invitation waits until the garden has a shared introduction")
+	state.act("garden_observe", {"plot": "wild"}, 10)
+	Garden.advance(state.data, 14)
+	state.act("garden_allow", {"enabled": true}, 14)
+	var wild = state.data.garden.duplicate(true)
+	var tidy = wild.duplicate(true)
+	wild.intent = {"key": "wild"}
+	tidy.intent = {"key": "tidy"}
+	require(Garden.guest_choice(wild).action == "leafnote" and Garden.guest_choice(tidy).action == "stoneart",
+		"the same resident and scene suggest different activities for different confirmed intentions")
+	require(state.act("garden_guest_invite", {}, 20).ok and not state.act("garden_guest_invite", {}, 21).ok and
+		not state.act("garden_guest_make", {"action": "leafnote"}, 21).ok, "one invitation reserves arrival and cannot skip the greeting")
+	var arriving = _fixture("arrival")
+	state.save_to(arriving)
+	var reopened = State.new()
+	require(reopened.load_from(arriving) and Garden.advance(reopened.data, 100000, true) and
+		reopened.data.garden.guest.waiting and reopened.data.garden.guest.visits == 1 and reopened.data.garden.wild == 0,
+		"reopening an arrival completes only the greeting and never chooses an activity for the player")
+	state = reopened
+	require(not Garden.advance(state.data, 200000, true) and state.data.garden.guest.waiting,
+		"an unanswered visit blocks autonomous catch-up without punishment or invented activities")
+	for kind in ["garden_water", "garden_press", "garden_observe", "garden_delegate", "depart", "pet"]:
+		require(not state.act(kind, {"plot": "wild"}, 100001).ok, "the resident visit excludes concurrent action " + kind)
+	require(not state.act("garden_guest_make", {"action": "unknown"}, 100001).ok and state.data.garden.guest.waiting,
+		"an unsupported joint activity cannot consume a waiting visit")
+	state.act("garden_guest_make", {"action": "leafnote"}, 100002)
+	Garden.advance(state.data, 100006)
+	var g: Dictionary = state.data.garden
+	require(g.guest.leafnote and not g.guest.stoneart and g.wild == 0 and not g.tidy and
+		g.records.back().action == "leafnote", "a joint leaf bookmark changes its own object and leaves plants and stones intact")
+	var records_before = g.records.size()
+	require(not state.act("garden_guest_make", {"action": "leafnote"}, 100007).ok and not Garden.advance(state.data, 100007) and
+		g.records.size() == records_before, "repeated completion cannot duplicate a visit object or ledger entry")
+	require(not state.act("garden_guest_invite", {}, 100011).ok and Garden.guest_choice(g).action == "stoneart",
+		"the next invitation has a short pause and its suggestion remembers the completed object")
+	var copy = JSON.stringify(state.data)
+	require("小灰" in state.local_reply("刚才遇到谁了").reply and "叶签" in state.local_reply("为什么和小灰这样做").reply and
+		copy == JSON.stringify(state.data), "resident follow-ups read actual facts and reasons without writing new memories")
+	state.act("garden_allow", {"enabled": false}, 100012)
+	state.act("garden_guest_invite", {}, 100055)
+	Garden.advance(state.data, 100059)
+	require("叶签" in Garden.guest_greeting(g) and int(g.guest.visits) == 2, "a returning resident greets using an object that actually exists")
+	state.act("garden_guest_make", {"action": "stoneart"}, 100060)
+	Garden.advance(state.data, 100064)
+	require(g.guest.stoneart and not g.tidy and "路边" in g.records.back().reason,
+		"stone art has a distinct persistent effect and never moves the existing path stones")
+	state.act("garden_guest_invite", {}, 100113)
+	Garden.advance(state.data, 100117)
+	state.act("garden_guest_make", {"action": "stoneart"}, 100118)
+	Garden.advance(state.data, 100122)
+	require("又看了一遍" in Garden.result_text(g.records.back()) and g.guest.stoneart,
+		"repeating a completed craft is described as revisiting the existing object")
+	state.act("garden_guest_invite", {}, 100171)
+	Garden.advance(state.data, 100175)
+	state.act("garden_guest_goodbye", {}, 100176)
+	Garden.advance(state.data, 100180)
+	require(not g.guest.waiting and g.records.back().action == "goodbye" and g.guest.visits == 4,
+		"declining an activity records a real goodbye and preserves both completed objects")
+	var folder = _fixture("guest-complete")
+	state.save_to(folder)
+	var restored = State.new()
+	require(restored.load_from(folder) and restored.data.garden.guest.stoneart and restored.data.garden.guest.leafnote and
+		restored.data.garden.guest.visits == 4, "resident history and separate objects survive reload")
+	var broken = g.duplicate(true)
+	broken.guest.waiting = "yes"
+	require(not Garden.valid(broken), "malformed resident data is rejected at the save boundary")
+	broken = g.duplicate(true)
+	broken.guest.waiting = true
+	broken.erase("plan")
+	require(not Garden.valid(broken), "malformed waiting data cannot dereference a missing plan")
+
+func _check_v03_import() -> void:
+	var previous = State.new()
+	previous.act("create", {"name": "第三版的伙伴", "color": "#ddad8a"}, 10)
+	previous.data.garden.wild = 3
+	previous.data.garden.round = 2
+	previous.act("garden_delegate", {}, 20)
+	previous.data.version = 3
+	previous.data.garden.erase("guest")
+	var folder = _fixture("v03-source")
+	previous.save_to(folder)
+	var file = folder.path_join("companion-1.json")
+	var digest = FileAccess.get_sha256(file)
+	var imported = State.new()
+	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 4 and
+		imported.data.garden.round == 2 and imported.data.garden.guest.visits == 0, "V0.3 migration preserves keepsakes and creates an unvisited resident state")
+	require(Garden.advance(imported.data, 24) and imported.data.garden.wild == 4 and not Garden.advance(imported.data, 24),
+		"an in-flight V0.3 action completes exactly once after migration")
+	require(imported.save_to(_fixture("v04-copy")) and FileAccess.get_sha256(file) == digest,
+		"V0.3 import writes only the new copy")
+
+func _check_guest_ui() -> void:
+	var scene = load("res://main.tscn").instantiate()
+	scene.manual_time = 8000
+	root.add_child(scene)
+	await process_frame
+	scene.ui.name_input.text = "小满"
+	scene.ui.create.pressed.emit()
+	scene.ui.open_garden.pressed.emit()
+	scene.ui.observe.pressed.emit()
+	scene.manual_time = 8004
+	scene._advance(8004)
+	scene.ui.guest_invite.pressed.emit()
+	require(scene.game.data.garden.plan.action == "meet" and not scene.ui.guest_choices.visible,
+		"normal invitation starts the resident's visible arrival before choices appear")
+	if DisplayServer.get_name() != "headless":
+		scene.manual_time = 8006
+		scene._refresh()
+		await _capture("桌面-小灰走来.png")
+		require(scene.world.drew_guest and scene.world.drew_actor, "arrival renders two independent characters")
+	scene.manual_time = 8008
+	scene._advance(8008)
+	require(scene.ui.guest_choices.visible and scene.ui.observe.disabled and scene.ui.game.disabled,
+		"resident choice controls are exposed while conflicting activities are disabled")
+	if DisplayServer.get_name() != "headless":
+		await _capture("桌面-小灰的提议.png")
+	var folder: String = scene.save_folder
+	var blocked = folder.path_join("companion-%d.json" % (scene.game.sequence % 2))
+	scene.save_folder = blocked
+	scene.ui.guest_leaf.pressed.emit()
+	require(scene.game.data.garden.guest.waiting and scene.game.data.garden.plan.is_empty(),
+		"a failed resident choice save leaves the visitor waiting for a retry")
+	scene.save_folder = folder
+	if DisplayServer.get_name() != "headless":
+		for width in [390, 360]:
+			root.size = Vector2i(width, 844)
+			await process_frame
+			await _capture("窄屏-%d-小灰来访.png" % width)
+			var fit = true
+			for item in [scene.ui.guest_leaf, scene.ui.guest_stones, scene.ui.guest_goodbye, scene.ui.guest_text]:
+				var rect: Rect2 = item.get_global_rect()
+				fit = fit and rect.position.x >= 0 and rect.end.x <= width + 1
+			require(fit and scene.world.drew_guest, "resident and all choice controls fit width %d" % width)
+		scene.ui.scroll.ensure_control_visible(scene.ui.guest_goodbye)
+		await process_frame
+		await _capture("窄屏-360-完整来访选择.png")
+		var visible_rect: Rect2 = scene.ui.guest_goodbye.get_global_rect()
+		require(visible_rect.position.y >= scene.ui.scroll.global_position.y and visible_rect.end.y <= scene.ui.scroll.get_global_rect().end.y,
+			"narrow scrolling reaches the explicit goodbye action")
+		var click = InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = scene.world.guest_foot - Vector2(0, scene.world.guest_radius * 0.78)
+		scene.world._gui_input(click)
+		require("系统居民" in scene.ui.speech.text, "clicking the resident reveals its own greeting")
+		scene.ui.scroll.ensure_control_visible(scene.ui.guest_leaf)
+		await process_frame
+		var position: Vector2 = scene.ui.guest_leaf.get_global_rect().get_center()
+		for pressed in [true, false]:
+			var touch = InputEventScreenTouch.new()
+			touch.position = position
+			touch.pressed = pressed
+			Input.parse_input_event(touch)
+			Input.flush_buffered_events()
+			await process_frame
+	else:
+		scene.ui.guest_leaf.pressed.emit()
+	require(scene.game.data.garden.plan.action == "leafnote", "the visible recommended activity starts through the narrow touch input path")
+	scene.manual_time = 8012
+	scene._advance(8012)
+	scene.ui.back_home.pressed.emit()
+	scene.ui.recall.pressed.emit()
+	require("小灰" in scene.ui.speech.text and "叶签" in scene.ui.speech.text, "returning home shares the actual resident activity")
+	scene.manual_time = 8061
+	scene.ui.tab_garden.pressed.emit()
+	scene.ui.guest_invite.pressed.emit()
+	scene.manual_time = 8065
+	scene._advance(8065)
+	require("叶签" in scene.ui.guest_text.text and "小灰提议" in scene.ui.guest_stones.text, "the next normal visit acknowledges its previous craft and suggests the other")
+	scene.ui.guest_stones.pressed.emit()
+	scene.manual_time = 8069
+	scene._advance(8069)
+	if DisplayServer.get_name() != "headless":
+		root.size = Vector2i(1280, 800)
+		await _capture("桌面-小灰留下的物件.png")
+		require(scene.world.drew_guest_objects.leafnote and scene.world.drew_guest_objects.stoneart,
+			"the normal garden renders both persisted resident objects")
+	var restored = State.new()
+	require(restored.load_from(folder) and restored.data.garden.guest.leafnote and restored.data.garden.guest.stoneart,
+		"the complete normal resident loop survives reopening")
+	scene.manual_time = 8118
+	scene._refresh()
+	scene.ui.guest_invite.pressed.emit()
+	scene.manual_time = 8122
+	scene._advance(8122)
+	if DisplayServer.get_name() != "headless":
+		root.size = Vector2i(360, 844)
+		await process_frame
+		await _capture("窄屏-360-再次来访.png")
+		var rect: Rect2 = scene.ui.guest_leaf.get_global_rect()
+		require(rect.end.x <= 360 and scene.ui.guest_stones.get_global_rect().end.x <= 360,
+			"revisiting labels and recommendation fit even when both objects already exist")
+	scene.ui.guest_goodbye.pressed.emit()
+	scene.manual_time = 8126
+	scene._advance(8126)
+	scene.manual_time = 8131
+	scene._refresh_guest()
+	require(not scene.game.data.garden.guest.waiting and not scene.ui.observe.disabled and scene.ui.guest_invite.disabled,
+		"normal goodbye restores garden controls while the short re-invitation pause remains")
+	scene.queue_free()
+	await process_frame
+	root.size = Vector2i(1280, 800)
 
 func _fits_width(scene: Node, width: int) -> bool:
 	for item in [scene.world, scene.ui.chat, scene.ui.send, scene.ui.observe, scene.ui.spot_tidy]:

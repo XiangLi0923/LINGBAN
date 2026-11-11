@@ -158,7 +158,7 @@ func _build() -> void:
 	var brand = _line(header, "灵伴", 31, INK, true)
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
 	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ui.edition = _line(header, "叶间绘本    /    试玩 0.3", 14, MUTED)
+	ui.edition = _line(header, "叶间绘本    /    试玩 0.4", 14, MUTED)
 	ui.edition.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ui.edition.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var space = Control.new()
@@ -199,6 +199,7 @@ func _build() -> void:
 	illustration.add_child(world)
 	world.touched.connect(_touch_companion)
 	world.plot_selected.connect(_select_plot)
+	world.guest_touched.connect(_greet_guest)
 	ui.scene_tools = _row(illustration)
 	var wild = _button(ui.scene_tools, "野花角", func(): _select_plot("wild"), "spot_wild")
 	wild.toggle_mode = true
@@ -247,11 +248,12 @@ func _build_create(panel: VBoxContainer) -> void:
 	ui.colors = colors
 	_button(panel, "开始相处", _create, "create")
 	name_field.text_submitted.connect(func(_value): _create())
-	_button(panel, "带入 0.1／0.2 存档…", _choose_legacy, "legacy")
+	_button(panel, "带入 0.1—0.3 存档…", _choose_legacy, "legacy")
 
 func _build_home(panel: VBoxContainer) -> void:
 	ui.home_panel = panel
 	_button(panel, "去第一座花园", func(): _page("garden"), "open_garden")
+	ui.home_guest = _line(panel, "", 15, MUTED)
 	var care = _row(panel)
 	_button(care, "摸摸头", _touch_companion, "pet")
 	_button(care, "喂果冻", func(): _act("feed", {"food": "果冻"}), "feed")
@@ -271,6 +273,13 @@ func _build_garden(panel: VBoxContainer) -> void:
 	ui.garden_panel = panel
 	ui.plot_text = _line(panel, "", 15, MUTED)
 	ui.action_status = _line(panel, "", 14, MUTED)
+	ui.guest_panel = _column(panel, 6)
+	ui.guest_text = _line(ui.guest_panel, "", 15, MUTED)
+	_button(ui.guest_panel, "邀请小灰来花园", func(): _act("garden_guest_invite"), "guest_invite")
+	ui.guest_choices = _column(ui.guest_panel, 6)
+	_button(ui.guest_choices, "一起做落叶签", func(): _act("garden_guest_make", {"action": "leafnote"}), "guest_leaf")
+	_button(ui.guest_choices, "一起摆石子画", func(): _act("garden_guest_make", {"action": "stoneart"}), "guest_stones")
+	_button(ui.guest_choices, "今天先到这里，下次见", func(): _act("garden_guest_goodbye"), "guest_goodbye")
 	_button(panel, "一起给新芽浇水", _start_watering, "water")
 	_button(panel, "留一朵在小屋花笺里", func(): _act("garden_press"), "press_flower")
 	_button(panel, "一起看看这里", func(): _act("garden_observe", {"plot": selected}), "observe")
@@ -363,10 +372,16 @@ func _plot_description(plot: String) -> String:
 func _toggle_allow() -> void:
 	_act("garden_allow", {"enabled": not game.data.garden.allowed})
 
+func _greet_guest() -> void:
+	if game.data.garden.guest.waiting:
+		_say(Garden.guest_greeting(game.data.garden))
+	else:
+		_say("小灰（系统居民）正在路上，等它停下来吧。")
+
 func _touch_companion() -> void:
 	if not game.data.created:
 		return
-	if not game.data.garden.plan.is_empty() or not game.data.trip.is_empty():
+	if not game.data.garden.plan.is_empty() or not game.data.trip.is_empty() or Garden.guest_here(game.data.garden, _now()):
 		world.react()
 		_say("我在忙眼前这件小事，一会儿就来。")
 	else:
@@ -468,6 +483,7 @@ func _process(delta: float) -> void:
 			_advance(now)
 		if view == "garden" and game.data.created:
 			ui.action_status.text = _activity()
+		_refresh_guest()
 
 func _activity() -> String:
 	var g: Dictionary = game.data.garden
@@ -475,6 +491,10 @@ func _activity() -> String:
 		return Garden.plan_text(g.plan)
 	if not game.data.trip.is_empty():
 		return "旧行程还在路上。"
+	if g.guest.waiting:
+		return "小灰在等我们的选择。可以一起做点什么，也可以说下次见。"
+	if Garden.guest_here(g, _now()):
+		return "和小灰挥挥手，它正沿着小路回家。"
 	if g.shared.is_empty():
 		return "先和灵伴在一处停留，之后就能让它自己照料花园。"
 	if int(g.wild) == 2 and g.tidy:
@@ -489,7 +509,7 @@ func _activity() -> String:
 func _refresh() -> void:
 	var d: Dictionary = game.data
 	var g: Dictionary = d.garden
-	var active = not g.plan.is_empty() or not d.trip.is_empty()
+	var active = not g.plan.is_empty() or not d.trip.is_empty() or Garden.guest_here(g, _now())
 	var garden_view = view == "garden" and d.created
 	ui.create_panel.visible = not d.created
 	ui.home_panel.visible = d.created and view == "home"
@@ -525,6 +545,7 @@ func _refresh() -> void:
 	ui.allow.text = "暂停独自出门" if g.allowed else "独处时也可以去花园"
 	ui.forget.visible = not g.intent.is_empty()
 	ui.intent_text.text = "记住了「%s」" % Garden.INTENT[g.intent.key] if not g.intent.is_empty() else "还没有确认过花园意向。"
+	_refresh_guest()
 	ui.game.disabled = active
 	ui.pet.disabled = active
 	ui.feed.disabled = active
@@ -533,7 +554,40 @@ func _refresh() -> void:
 		_fill_journal()
 	world.now_override = manual_time
 	world.show_world(d, "garden" if garden_view else "home", selected if garden_view else "")
-	ui.footer.text = "叶间绘本 0.3   ·   进度已留在本机"
+	ui.footer.text = "叶间绘本 0.4   ·   进度已留在本机"
+
+func _refresh_guest() -> void:
+	var g: Dictionary = game.data.garden
+	var here = Garden.guest_here(g, _now())
+	var busy = not g.plan.is_empty() or not game.data.trip.is_empty() or here
+	ui.guest_panel.visible = not g.shared.is_empty()
+	ui.guest_choices.visible = g.guest.waiting
+	ui.guest_invite.visible = not here
+	ui.guest_invite.disabled = busy or _now() < float(g.guest.next_at)
+	ui.guest_text.text = Garden.guest_greeting(g) if g.guest.waiting else ("小灰（系统居民）正和灵伴一起待在花园。" if here else "小灰 · 住在附近的系统居民。可以邀请它来花园坐一会儿。")
+	if not here and _now() < float(g.guest.next_at):
+		ui.guest_text.text = "小灰刚回去。约 %d 秒后可以再邀请，没有每日次数限制。" % ceili(float(g.guest.next_at) - _now())
+	ui.guest_leaf.text = "再看看落叶签" if g.guest.leafnote else "一起做落叶签"
+	ui.guest_stones.text = "再看看石子画" if g.guest.stoneart else "一起摆石子画"
+	ui["guest_leaf" if Garden.guest_choice(g).action == "leafnote" else "guest_stones"].text += " · 小灰提议"
+	ui.observe.visible = not here
+	ui.delegate.visible = not here
+	ui.allow.visible = not here and not g.shared.is_empty()
+	ui.offer.visible = not here
+	ui.forget.visible = not here and not g.intent.is_empty()
+	ui.intent_text.visible = not here
+	ui.water.visible = not here and int(g.wild) == 2
+	ui.press_flower.visible = not here and int(g.wild) == 4
+	if here and view == "garden":
+		ui.title.text = "小灰来访"
+		ui.figure_status.text = "小灰在花园"
+	elif view == "garden":
+		ui.title.text = Garden.PLOT[selected]
+		ui.figure_status.text = "正在花园活动" if busy else "在你身边"
+	ui.home_guest.visible = here
+	ui.home_guest.text = "灵伴陪小灰在花园里，回花园就能继续这次相遇。"
+	for key in ["water", "press_flower", "observe", "delegate", "game", "pet", "feed", "grain"]:
+		ui[key].disabled = busy or (key == "delegate" and g.shared.is_empty())
 
 func _clear(container: Node) -> void:
 	for child in container.get_children():
@@ -582,7 +636,7 @@ func _ask_about(text: String) -> void:
 	world.react()
 
 func _start_watering() -> void:
-	if watering_active or int(game.data.garden.wild) != 2 or not game.data.garden.plan.is_empty() or not game.data.trip.is_empty():
+	if watering_active or int(game.data.garden.wild) != 2 or not game.data.garden.plan.is_empty() or not game.data.trip.is_empty() or Garden.guest_here(game.data.garden, _now()):
 		return
 	water_dialog = _dialog("一起给新芽一点水", "先放下", 402)
 	var panel = _column(water_dialog, 8)
@@ -835,7 +889,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 0.1／0.2 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1—0.3 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -851,7 +905,7 @@ func _choose_legacy() -> void:
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
 	if not game.import_previous(folder):
-		_say("这处没有找到可读取的旧版进度。请选择 0.1 或 0.2 的「灵伴存档」。")
+		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.3 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before

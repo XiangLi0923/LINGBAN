@@ -10,11 +10,39 @@ const PLOT = {"wild": "野花角", "tidy": "石阶小径"}
 const INTENT = {"wild": "给野花留一角", "tidy": "希望小径好走"}
 const MODE = {"together": "一起观察", "delegated": "这次由灵伴决定", "self": "灵伴自行发起"}
 const ACTION = {"observe": "停下来观察", "seed": "留下种牌", "sprout": "照看新芽", "tidy": "归拢踏石",
-	"water": "一起给新芽浇水", "bloom": "照看花苞", "press": "留下一页花笺"}
+	"water": "一起给新芽浇水", "bloom": "照看花苞", "press": "留下一页花笺",
+	"meet": "迎接小灰", "leafnote": "和小灰做叶签", "stoneart": "和小灰摆石子画", "goodbye": "和小灰告别"}
+const GUEST_ACTIONS = ["meet", "leafnote", "stoneart", "goodbye"]
 
 static func fresh() -> Dictionary:
 	return {"wild": 0, "tidy": false, "round": 0, "intent": {}, "shared": {}, "allowed": false,
-		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0}
+		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0, "guest": fresh_guest()}
+
+static func fresh_guest() -> Dictionary:
+	return {"visits": 0, "leafnote": false, "stoneart": false, "waiting": false, "leave_at": 0.0, "next_at": 0.0, "plot": "wild"}
+
+static func guest_here(g: Dictionary, now: float) -> bool:
+	return g.guest.waiting or now < float(g.guest.leave_at) or (not g.plan.is_empty() and g.plan.action in GUEST_ACTIONS)
+
+static func guest_choice(g: Dictionary) -> Dictionary:
+	var intent = str(g.intent.get("key", ""))
+	if intent == "wild":
+		return {"action": "leafnote", "plot": "wild", "basis": "intention", "reason": "想起我们说定给野花留一角。小灰提议捡一片落叶做叶签，不摘花。"}
+	if intent == "tidy":
+		return {"action": "stoneart", "plot": "tidy", "basis": "intention", "reason": "想起我们说定小径要好走。小灰提议在路边摆石子画，留出落脚处。"}
+	if g.guest.leafnote and not g.guest.stoneart:
+		return {"action": "stoneart", "plot": "tidy", "basis": "experience", "reason": "上次已经一起留过叶签。小灰提议这次看看路边的石子。"}
+	if g.guest.stoneart and not g.guest.leafnote:
+		return {"action": "leafnote", "plot": "wild", "basis": "experience", "reason": "上次已经一起摆过石子画。小灰提议这次找一片落叶。"}
+	if g.tidy:
+		return {"action": "stoneart", "plot": "tidy", "basis": "environment", "reason": "小径已经整理好。小灰想在路边摆一幅石子画，不挪动踏石。"}
+	return {"action": "leafnote", "plot": "wild", "basis": "environment", "reason": "野花角旁有落叶。小灰想和我们做一枚叶签，留住这次见面。"}
+
+static func guest_greeting(g: Dictionary) -> String:
+	var start = "小灰（系统居民）在花园等我们。" if int(g.guest.visits) <= 1 else "小灰（系统居民）又来了。"
+	if g.guest.leafnote or g.guest.stoneart:
+		start += "它还记得我们留下的%s。" % ("叶签和石子画" if g.guest.leafnote and g.guest.stoneart else ("叶签" if g.guest.leafnote else "石子画"))
+	return start + str(guest_choice(g).reason)
 
 static func say(text: String) -> Dictionary:
 	var related = _any(text, ["花园", "野花", "种花", "小径", "石阶", "踏石"])
@@ -38,7 +66,37 @@ static func _any(text: String, phrases: Array) -> bool:
 
 static func act(data: Dictionary, kind: String, args: Dictionary, now: float) -> Dictionary:
 	var g: Dictionary = data.garden
+	if kind in ["garden_observe", "garden_delegate", "garden_water", "garden_press"] and guest_here(g, now):
+		return _result(false, "小灰还在花园。先和它做点什么，或说声下次见吧。")
 	match kind:
+		"garden_guest_invite":
+			if g.shared.is_empty():
+				return _result(false, "先和灵伴一起看看花园，再邀请邻居吧。")
+			if not g.plan.is_empty() or not data.trip.is_empty() or guest_here(g, now):
+				return _result(false, "等眼前这件事做完，再邀请小灰。")
+			if now < float(g.guest.next_at):
+				return _result(false, "小灰刚回去，稍等一小会儿再邀请吧。")
+			var choice = guest_choice(g)
+			choice.action = "meet"
+			choice.reason = "你邀请小灰来花园。" + str(choice.reason)
+			_begin(g, choice, "together", now)
+			return _result(true, "小灰正从小路走来。")
+		"garden_guest_make", "garden_guest_goodbye":
+			if not g.guest.waiting or not g.plan.is_empty() or not data.trip.is_empty():
+				return _result(false, "等小灰来到花园、停下来后，再一起决定吧。")
+			var choice = guest_choice(g)
+			if kind == "garden_guest_goodbye":
+				choice = {"action": "goodbye", "plot": choice.plot, "basis": "invitation", "reason": "你想今天先到这里。我们和小灰说好下次再见。"}
+			else:
+				var action = str(args.get("action", ""))
+				if action not in ["leafnote", "stoneart"]:
+					return _result(false, "先选一件想一起做的小事吧。")
+				if action != choice.action:
+					choice = {"action": action, "plot": "wild" if action == "leafnote" else "tidy", "basis": "invitation",
+						"reason": "你邀请我们捡一片落叶做叶签，不摘花。" if action == "leafnote" else "你邀请我们在路边摆石子画，留出落脚处。"}
+			g.guest.waiting = false
+			_begin(g, choice, "together", now)
+			return _result(true, plan_text(g.plan))
 		"garden_intent":
 			var key = str(args.get("key", ""))
 			if not INTENT.has(key):
@@ -125,7 +183,7 @@ static func _begin(g: Dictionary, choice: Dictionary, mode: String, started: flo
 		g.next_at = maxf(float(g.next_at), started + INTERVAL)
 
 static func ready(g: Dictionary, now: float) -> bool:
-	return (not g.plan.is_empty() and now >= float(g.plan.due)) or (g.plan.is_empty() and g.allowed and now >= float(g.next_at))
+	return (not g.plan.is_empty() and now >= float(g.plan.due)) or (g.plan.is_empty() and not guest_here(g, now) and g.allowed and now >= float(g.next_at))
 
 static func advance(data: Dictionary, now: float, catch_up: bool = false) -> bool:
 	var g: Dictionary = data.garden
@@ -142,8 +200,9 @@ static func advance(data: Dictionary, now: float, catch_up: bool = false) -> boo
 			changed = true
 			if not catch_up:
 				break
-		elif g.allowed and now >= float(g.next_at):
+		elif g.allowed and not guest_here(g, now) and now >= float(g.next_at):
 			var started = maxf(float(g.next_at), now - MAX_AWAY) if catch_up else now
+			started = maxf(started, float(g.guest.leave_at))
 			if catch_up and started + ACTION_TIME > now:
 				break
 			_begin(g, choose(g), "self", started)
@@ -159,7 +218,7 @@ static func advance(data: Dictionary, now: float, catch_up: bool = false) -> boo
 static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 	var record: Dictionary = g.plan.duplicate()
 	g.plan = {}
-	var before = {"wild": g.wild, "tidy": g.tidy, "round": g.round}
+	var before = _snapshot(g)
 	match record.action:
 		"seed": g.wild = 1
 		"sprout": g.wild = 2
@@ -169,12 +228,24 @@ static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 		"press":
 			g.wild = 1
 			g.round = int(g.round) + 1
-	var changed = before.wild != g.wild or before.tidy != g.tidy or before.round != g.round
+		"meet":
+			g.guest.visits = int(g.guest.visits) + 1
+			g.guest.waiting = true
+		"leafnote", "stoneart":
+			g.guest[record.action] = true
+	if record.action in ["leafnote", "stoneart", "goodbye"]:
+		g.guest.leave_at = float(record.due) + ACTION_TIME
+		g.guest.next_at = float(g.guest.leave_at) + INTERVAL
+		if g.allowed:
+			g.next_at = maxf(float(g.next_at), float(g.guest.leave_at) + INTERVAL)
+	if record.action in GUEST_ACTIONS:
+		g.guest.plot = record.plot
+	var changed = before != _snapshot(g)
 	if not changed and record.mode == "self":
 		return
 	record.id = int(g.next_id)
 	record.before = before
-	record.after = {"wild": g.wild, "tidy": g.tidy, "round": g.round}
+	record.after = _snapshot(g)
 	record.offline = catch_up
 	g.next_id = int(g.next_id) + 1
 	g.records.append(record)
@@ -185,11 +256,20 @@ static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 	if changed:
 		data.visits = mini(int(data.visits) + 1, 9999)
 
+static func _snapshot(g: Dictionary) -> Dictionary:
+	return {"wild": g.wild, "tidy": g.tidy, "round": g.round, "leafnote": g.guest.leafnote, "stoneart": g.guest.stoneart}
+
 static func plan_text(plan: Dictionary) -> String:
+	if plan.action in GUEST_ACTIONS:
+		return "%s · %s。" % [ACTION[plan.action], PLOT[plan.plot]]
 	return "%s · 正去%s%s。" % [MODE[plan.mode], PLOT[plan.plot], ACTION[plan.action]]
 
 static func result_text(record: Dictionary) -> String:
 	match record.action:
+		"meet": return "小灰来到花园，在%s旁和我们打了招呼。" % PLOT[record.plot]
+		"leafnote": return "我们和小灰用落叶做了一枚叶签，挂在野花角旁。" if not record.before.get("leafnote", false) else "我们和小灰又看了一遍野花角的叶签。"
+		"stoneart": return "我们和小灰在小径旁摆出了一幅石子画。" if not record.before.get("stoneart", false) else "我们和小灰又看了一遍小径旁的石子画。"
+		"goodbye": return "我们和小灰说了下次见，今天先各自回家。"
 		"seed": return "野花角多了一枚种牌。"
 		"sprout": return "种牌旁冒出了几片新叶。"
 		"tidy": return "散落的石块排回了路边。"
@@ -198,13 +278,26 @@ static func result_text(record: Dictionary) -> String:
 		"press": return "小屋里多了一页花笺，种牌旁又留出了一角。"
 	return "在%s一起看了一会儿。" % PLOT[record.plot] if record.mode == "together" else "在%s停下来观察了一会儿。" % PLOT[record.plot]
 
-static func valid(g: Variant, schema: int = 3) -> bool:
+static func valid(g: Variant, schema: int = 4) -> bool:
 	if not g is Dictionary or not _plots_valid(g):
 		return false
 	if schema == 2 and g.wild > 2:
 		return false
 	if schema >= 3 and (not _number(g.get("round")) or floorf(float(g.round)) != float(g.round)):
 		return false
+	if schema >= 4:
+		if not g.get("guest") is Dictionary:
+			return false
+		for key in ["visits", "next_at", "leave_at"]:
+			if not _number(g.guest.get(key)):
+				return false
+		if floorf(float(g.guest.visits)) != float(g.guest.visits):
+			return false
+		for key in ["leafnote", "stoneart", "waiting"]:
+			if not g.guest.get(key) is bool:
+				return false
+		if not PLOT.has(g.guest.get("plot")) or (g.guest.waiting and (not g.get("plan") is Dictionary or not g.plan.is_empty())):
+			return false
 	if not g.get("allowed") is bool or not _number(g.get("next_at")) or not _number(g.get("next_id")) or not _number(g.get("seen")):
 		return false
 	if g.next_id < 1 or g.seen >= g.next_id or not g.get("records") is Array or g.records.size() > MAX_RECORDS:

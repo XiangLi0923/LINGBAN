@@ -2,6 +2,7 @@ extends Control
 ## The book illustration is a background. The pet, stones, flowers and signs are live layers.
 signal touched
 signal plot_selected(plot: String)
+signal guest_touched
 const Pet = preload("res://companion.gd")
 const Garden = preload("res://garden.gd")
 const WILD = Vector2(0.66, 0.78)
@@ -29,6 +30,10 @@ var now_override = -1.0
 var drawn_plots = {"wild": 0, "tidy": false}
 var drew_actor = false
 var drew_keepsake = false
+var drew_guest = false
+var guest_foot = Vector2.ZERO
+var guest_radius = 0.0
+var drew_guest_objects = {"leafnote": false, "stoneart": false}
 var paper_font: Font
 
 func _ready() -> void:
@@ -93,6 +98,7 @@ func _draw() -> void:
 	var mood = "happy" if bounce > 0.0 else "idle"
 	var look = 0.0
 	var working = false
+	drew_guest = false
 	drew_keepsake = not is_garden and int(g.round) > 0
 	if drew_keepsake:
 		var page_pos = _at(Vector2(0.25, 0.79))
@@ -102,6 +108,8 @@ func _draw() -> void:
 		drawn_plots = {"wild": int(g.wild), "tidy": g.tidy}
 		_draw_steps(_at(PATH), unit, g.tidy)
 		_draw_bed(_at(WILD), unit, int(g.wild))
+		drew_guest_objects = {"leafnote": g.guest.leafnote, "stoneart": g.guest.stoneart}
+		_draw_guest_objects(g, unit)
 		if selection in Garden.PLOT:
 			var spot = _at(WILD if selection == "wild" else PATH)
 			Pet.ellipse(self, spot + Vector2(0, unit * 0.51), Vector2(unit * 1.38, unit * 0.18),
@@ -113,6 +121,10 @@ func _draw() -> void:
 			look = 1.0 if plan.plot == "wild" else -1.0
 			mood = "walk" if t < 0.56 else "curious"
 			working = t >= 0.56
+		elif g.guest.waiting:
+			pos = _destination(g.guest.plot)
+			look = 0.8
+			mood = "curious"
 		elif not g.records.is_empty():
 			var recent: Dictionary = g.records.back()
 			if now >= float(recent.due) and now - float(recent.due) < 10.0:
@@ -122,12 +134,14 @@ func _draw() -> void:
 			look = 0.6 if selection == "wild" else -0.6
 	actor_radius = minf(size.y * (0.155 if is_garden else 0.185), size.x * 0.25)
 	actor_foot = _at(pos)
-	drew_actor = is_garden or (plan.is_empty() and current_data.trip.is_empty())
+	drew_actor = is_garden or (plan.is_empty() and current_data.trip.is_empty() and not Garden.guest_here(g, now))
+	if is_garden and Garden.guest_here(g, now):
+		_draw_guest(g, plan, now)
 	if drew_actor:
 		var color = Color.from_string(str(current_data.color), Color("91bda7"))
 		var form = str(current_data.form) if preview_form.is_empty() else preview_form
 		Pet.paint(self, actor_foot, actor_radius, elapsed, color, look, mood, form, int(current_data.care), bounce)
-	if is_garden and working and plan.action != "observe":
+	if is_garden and working and plan.action not in ["observe", "meet", "goodbye"]:
 		var plot_pos = _at(WILD if plan.plot == "wild" else PATH)
 		for i in range(3):
 			var lift = fmod(elapsed * 25 + i * 7, 21.0)
@@ -135,6 +149,59 @@ func _draw() -> void:
 			draw_circle(plot_pos + Vector2((i - 1) * unit * 0.24, -lift), 2.0, tint, true, -1, true)
 	if wipe > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.99, 0.95, 0.81, wipe * 2.0))
+
+func _draw_guest(g: Dictionary, plan: Dictionary, now: float) -> void:
+	var plot = str(plan.plot) if not plan.is_empty() and plan.action in Garden.GUEST_ACTIONS else str(g.guest.plot)
+	var destination = _destination(plot) + Vector2(0.145, -0.04)
+	var gate = Vector2(0.84, 0.67)
+	var position_uv = destination
+	var mood = "curious"
+	if not plan.is_empty():
+		var t = clampf((now - float(plan.start)) / Garden.ACTION_TIME, 0, 1)
+		if plan.action == "meet":
+			position_uv = gate.lerp(destination, smoothstep(0, 0.75, t))
+			mood = "walk" if t < 0.75 else "curious"
+		elif plan.action in ["leafnote", "stoneart"]:
+			position_uv = (_destination(g.guest.plot) + Vector2(0.145, -0.04)).lerp(destination, smoothstep(0, 0.56, t))
+			mood = "walk" if t < 0.56 else "happy"
+	elif not g.guest.waiting:
+		var leaving = clampf(1.0 - (float(g.guest.leave_at) - now) / Garden.ACTION_TIME, 0, 1)
+		position_uv = destination.lerp(gate, smoothstep(0, 1, leaving))
+		mood = "walk"
+	guest_radius = actor_radius * 0.64
+	guest_foot = _at(position_uv)
+	guest_foot.x = clampf(guest_foot.x, guest_radius + 6, size.x - guest_radius - 6)
+	Pet.paint(self, guest_foot, guest_radius, elapsed + 1.9, Color("a9a69e"), -0.85, mood, "base", 0, 0)
+	# A paper scarf distinguishes the resident even when the player's chosen color is grey.
+	Pet.ellipse(self, guest_foot - Vector2(0, guest_radius * 0.31), Vector2(0.70, 0.13) * guest_radius,
+		Color("b0795b"), Color("77533f"), 0.1, 0.02)
+	Pet.ellipse(self, guest_foot + Vector2(0.47, -0.10) * guest_radius, Vector2(0.12, 0.29) * guest_radius,
+		Color("b88362"), Color("77533f"), 0.08, -0.40)
+	var font_size = 12 if size.x < 500 else 14
+	var label_width = paper_font.get_string_size("小灰 · 系统居民", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var label_pos = Vector2(clampf(guest_foot.x - label_width * 0.5, 3, size.x - label_width - 3), guest_foot.y + guest_radius * 0.42)
+	draw_rect(Rect2(label_pos - Vector2(4, font_size), Vector2(label_width + 8, font_size + 5)), Color(0.98, 0.94, 0.83, 0.94))
+	draw_string(paper_font, label_pos, "小灰 · 系统居民", HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("514333"))
+	drew_guest = true
+
+func _draw_guest_objects(g: Dictionary, unit: float) -> void:
+	if g.guest.leafnote:
+		var origin = _at(WILD) + Vector2(unit * 1.85, -unit * 0.25)
+		origin.x = clampf(origin.x, unit, size.x - unit * 0.55)
+		draw_line(origin + Vector2(0, unit * 0.3), origin - Vector2(0, unit * 1.25), Color("796344"), 2, true)
+		var leaf = origin - Vector2(0, unit * 0.75)
+		Pet.ellipse(self, leaf, Vector2(0.22, 0.44) * unit, Color("b9a060"), Color("796b43"), 0.07, 0.25)
+		draw_line(leaf + Vector2(-0.08, 0.37) * unit, leaf + Vector2(0.09, -0.34) * unit, Color("796b43"), 1.2, true)
+		draw_arc(leaf - Vector2(0, unit * 0.39), unit * 0.13, 0, TAU, 16, Color("87643f"), 1.1, true)
+	if g.guest.stoneart:
+		var origin = _at(PATH) + Vector2(-unit * 0.3, unit * 0.80)
+		origin.x = clampf(origin.x, unit, size.x - unit)
+		Pet.ellipse(self, origin, Vector2(0.83, 0.37) * unit, Color(0.40, 0.36, 0.22, 0.15))
+		for i in range(7):
+			var angle = i * TAU / 7
+			var center = origin + Vector2(cos(angle) * 0.62, sin(angle) * 0.27) * unit
+			Pet.ellipse(self, center, Vector2(0.18, 0.11) * unit, Color("c6ad83") if i % 2 else Color("a3a18a"), Color("78715a"), 0.10, angle)
+		Pet.ellipse(self, origin, Vector2(0.16, 0.11) * unit, Color("dfc67e"), Color("9a8459"), 0.10)
 
 func _destination(plot: String) -> Vector2:
 	return Vector2(0.601, 0.752) if plot == "wild" else Vector2(0.395, 0.728)
@@ -227,7 +294,10 @@ func _draw_keepsake(origin: Vector2, unit: float) -> void:
 func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:
 		return
-	if drew_actor and event.position.distance_to(actor_foot - Vector2(0, actor_radius * 0.78)) < actor_radius:
+	if drew_guest and event.position.distance_to(guest_foot - Vector2(0, guest_radius * 0.78)) < guest_radius:
+		guest_touched.emit()
+		accept_event()
+	elif drew_actor and event.position.distance_to(actor_foot - Vector2(0, actor_radius * 0.78)) < actor_radius:
 		touched.emit()
 		accept_event()
 	elif location_name == "garden":

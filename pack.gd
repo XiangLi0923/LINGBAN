@@ -1,7 +1,7 @@
 extends SceneTree
 
 func _initialize() -> void:
-	var output = ProjectSettings.globalize_path("res://../builds/lingban-test-0.3")
+	var output = ProjectSettings.globalize_path("res://../builds/lingban-test-0.4")
 	if "--staging" in OS.get_cmdline_user_args():
 		output = ProjectSettings.globalize_path("res://qa/staging")
 	if FileAccess.file_exists(output.path_join("Lingban.pck")):
