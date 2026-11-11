@@ -55,7 +55,7 @@ func _run() -> void:
 	require(state.save_to(folder), "save second snapshot")
 	var restored = State.new()
 	var normalized_expected = JSON.parse_string(JSON.stringify(state.data))
-	require(restored.load_from(folder) and restored.data == normalized_expected, "reload preserves the complete state")
+	require(restored.load_from(folder) and JSON.parse_string(JSON.stringify(restored.data)) == normalized_expected, "reload preserves the complete state")
 	var damaged_path = folder.path_join("companion-%d.json" % (state.sequence % 2))
 	var damaged = FileAccess.open(damaged_path, FileAccess.WRITE)
 	damaged.store_string("interrupted write")
@@ -64,6 +64,8 @@ func _run() -> void:
 	require(recovered.load_from(folder) and not recovered.load_notice.is_empty(), "interrupted latest write falls back to valid snapshot")
 	_check_garden_rules()
 	_check_import_and_recovery()
+	_check_garden_life()
+	_check_v02_import()
 	await _check_windows()
 	await _check_wild_view()
 	if "--live-clock" in OS.get_cmdline_user_args():
@@ -127,7 +129,69 @@ func _check_garden_rules() -> void:
 		restart.data.garden.records.back().after.tidy, "reopen restores plants, stones and their ledger")
 
 func _fixture(tag: String) -> String:
-	return ProjectSettings.globalize_path("res://qa/%s-%d" % [tag, Time.get_ticks_usec()])
+	return ProjectSettings.globalize_path("res://qa/%s-%d-%d" % [tag, OS.get_process_id(), Time.get_ticks_usec()])
+
+func _check_garden_life() -> void:
+	var state = State.new()
+	state.act("create", {"name": "花园循环"})
+	require(not state.act("garden_water", {}, 10).ok and not state.act("garden_press", {}, 10).ok,
+		"watering and keepsakes wait for the corresponding plant stage")
+	state.act("garden_observe", {"plot": "wild"}, 10)
+	Garden.advance(state.data, 14)
+	state.data.garden.wild = 2
+	state.data.garden.tidy = true
+	var early = JSON.stringify(state.data)
+	require(Garden.result_text(state.data.garden.records.back()) in state.local_reply("刚才发生了什么").reply and state.data.garden.records.back().reason in
+		state.local_reply("为什么这么做").reply and early == JSON.stringify(state.data), "questions recall recorded facts and reasons without rewriting memory")
+	state.act("garden_water", {}, 20)
+	require(state.data.garden.wild == 2 and not state.act("garden_water", {}, 21).ok,
+		"watering reserves one joint activity and waits for completion")
+	Garden.advance(state.data, 24)
+	require(state.data.garden.wild == 3 and state.data.garden.records.back().mode == "together" and
+		state.data.garden.records.back().before.wild == 2, "watering preserves the actual shared before and after")
+	state.act("garden_allow", {"enabled": true}, 25)
+	Garden.advance(state.data, 70)
+	require(state.data.garden.plan.action == "bloom" and state.data.garden.plan.mode == "self", "a watered plot gives the companion a reason to revisit")
+	Garden.advance(state.data, 74)
+	require(state.data.garden.wild == 4 and "浇过水" in state.local_reply("后来呢").reply and
+		state.data.garden.records.back().reason in state.local_reply("为什么").reply, "the actual bloom becomes the subject of recall")
+	require(Garden.choose(state.data.garden).action == "observe" and state.data.garden.round == 0,
+		"autonomous actions leave the shared keepsake choice to the player")
+	state.act("garden_press", {}, 75)
+	Garden.advance(state.data, 79)
+	require(state.data.garden.round == 1 and state.data.garden.wild == 1 and state.data.garden.tidy,
+		"one flower is kept while the plot can begin a new cycle")
+	require(not Garden.advance(state.data, 79) and not state.act("garden_press", {}, 80).ok and
+		state.data.garden.round == 1, "repeated completion cannot duplicate the keepsake")
+	var path = _fixture("lifecycle")
+	state.save_to(path)
+	var restored = State.new()
+	require(restored.load_from(path) and restored.data.garden.round == 1 and restored.data.garden.wild == 1,
+		"the new cycle and cottage keepsake survive reopening")
+
+func _check_v02_import() -> void:
+	var previous = State.new()
+	previous.act("create", {"name": "第二版的伙伴", "color": "#b9aacb"})
+	previous.act("garden_observe", {"plot": "tidy"}, 30)
+	Garden.advance(previous.data, 34)
+	previous.act("garden_intent", {"key": "wild"}, 35)
+	previous.act("garden_delegate", {}, 36)
+	previous.data.version = 2
+	previous.data.garden.erase("round")
+	for record in previous.data.garden.records:
+		record.before.erase("round")
+		record.after.erase("round")
+	var path = _fixture("v02")
+	previous.save_to(path)
+	var source = path.path_join("companion-1.json")
+	var hash = FileAccess.get_sha256(source)
+	var next = State.new()
+	require(next.import_previous(path) and next.data.version == 3 and next.data.garden.round == 0 and
+		next.data.name == "第二版的伙伴" and next.data.color == previous.data.color and
+		next.data.garden.intent.key == "wild", "a V0.2 companion retains its garden, color and confirmed memory")
+	require(Garden.advance(next.data, 40) and next.data.garden.wild == 1 and not Garden.advance(next.data, 40),
+		"a V0.2 action in progress completes once after import")
+	require(next.save_to(_fixture("v03")) and hash == FileAccess.get_sha256(source), "import does not write into the old version")
 
 func _check_import_and_recovery() -> void:
 	var original = State.new()
@@ -300,8 +364,85 @@ func _check_wild_view() -> void:
 	if DisplayServer.get_name() != "headless":
 		await _capture("桌面-野花新芽.png")
 		require(scene.world.drawn_plots.wild == 2, "paper scene restores the mature flower plot")
+	await _check_watering_ui(scene)
 	scene.queue_free()
 	await process_frame
+
+func _check_watering_ui(scene: Node) -> void:
+	scene.ui.water.pressed.emit()
+	require(scene.watering_active and scene.game.data.garden.wild == 2, "normal watering opens an activity before committing a plot change")
+	scene.watering.select_plant(1)
+	scene.watering.hold(true)
+	scene.watering._process(0.4)
+	scene.water_dialog.canceled.emit()
+	await process_frame
+	require(not scene.watering_active and scene.game.data.garden.plan.is_empty() and scene.game.data.garden.wild == 2,
+		"leaving a partially completed watering session has no durable effect")
+	scene.ui.water.pressed.emit()
+	scene.watering.set_process(false)
+	if DisplayServer.get_name() != "headless":
+		root.size = Vector2i(360, 844)
+		await process_frame
+		await _capture("窄屏-共同浇水.png")
+		require(scene.water_dialog.size.x <= 360 and scene.water_dialog.size.y <= 500, "the watering activity fits a 360 pixel window")
+		var point = Vector2(scene.water_dialog.position) + scene.watering.get_global_rect().position + scene.watering.size * Vector2(0.85, 0.68)
+		for pressed in [true, false]:
+			var touch = InputEventScreenTouch.new()
+			touch.position = point
+			touch.pressed = pressed
+			Input.parse_input_event(touch)
+			Input.flush_buffered_events()
+			await process_frame
+		require(scene.watering.selected == 2, "touch can select a seedling inside the watering activity")
+	var folder: String = scene.save_folder
+	var blocked = folder.path_join("companion-%d.json" % (scene.game.sequence % 2))
+	scene.save_folder = blocked
+	for i in range(3):
+		scene.watering.select_plant(i)
+		var key = InputEventKey.new()
+		key.keycode = KEY_SPACE
+		key.pressed = true
+		scene.water_dialog.window_input.emit(key)
+		require(scene.watering.pouring, "the watering window receives its keyboard action")
+		scene.watering._process(1.2)
+		key.pressed = false
+		scene.water_dialog.window_input.emit(key)
+	require(scene.watering.finished and scene.watering_active and scene.ui.water_retry.visible and
+		scene.game.data.garden.wild == 2 and scene.game.data.garden.plan.is_empty(),
+		"failed watering save retains the completed activity for an explicit retry")
+	if DisplayServer.get_name() != "headless":
+		await _capture("窄屏-浇水保存重试.png")
+		var retry_rect: Rect2 = scene.ui.water_retry.get_global_rect()
+		require(retry_rect.end.x <= scene.water_dialog.size.x and retry_rect.end.y <= scene.water_dialog.size.y,
+			"the retry action remains inside the narrow dialog")
+	scene.save_folder = folder
+	scene.ui.water_retry.pressed.emit()
+	require(not scene.watering_active and scene.game.data.garden.plan.action == "water", "retry commits exactly one completed watering session")
+	scene.manual_time = 6016
+	scene._advance(6016)
+	require(scene.game.data.garden.wild == 3 and not scene.ui.water.visible, "normal watering completion produces a watered plot")
+	scene.ui.delegate.pressed.emit()
+	scene.manual_time = 6020
+	scene._advance(6020)
+	require(scene.game.data.garden.wild == 4 and scene.ui.press_flower.visible, "normal revisit opens flowers and offers a shared keepsake")
+	if DisplayServer.get_name() != "headless":
+		root.size = Vector2i(1280, 800)
+		await _capture("桌面-这一茬开花.png")
+	scene.ui.back_home.pressed.emit()
+	scene.ui.why.pressed.emit()
+	require(scene.game.data.garden.records.back().reason in scene.ui.speech.text, "the home follow-up quotes the latest recorded decision")
+	scene.ui.tab_garden.pressed.emit()
+	scene.ui.press_flower.pressed.emit()
+	scene.manual_time = 6024
+	scene._advance(6024)
+	scene.ui.back_home.pressed.emit()
+	require(scene.game.data.garden.round == 1 and scene.game.data.garden.wild == 1, "normal keepsake button leaves a flower page and a new cycle")
+	if DisplayServer.get_name() != "headless":
+		await _capture("桌面-小屋花笺.png")
+		require(scene.world.drew_keepsake, "the home scene draws the persisted flower page")
+	var restored = State.new()
+	require(restored.load_from(folder) and restored.data.garden.round == 1 and restored.data.garden.wild == 1,
+		"the complete watering to keepsake UI loop reloads correctly")
 
 func _check_real_timer() -> void:
 	var scene = load("res://main.tscn").instantiate()
@@ -319,6 +460,20 @@ func _check_real_timer() -> void:
 	await create_timer(5.7).timeout
 	require(scene.game.data.garden.wild == 1 and scene.game.data.garden.records.back().mode == "self",
 		"real-time engine tick starts and completes an autonomous garden action")
+	scene.ui.delegate.pressed.emit()
+	await create_timer(4.9).timeout
+	scene.ui.water.pressed.emit()
+	for i in range(3):
+		scene.watering.select_plant(i)
+		scene.ui.pour.button_down.emit()
+		await create_timer(1.2).timeout
+		if i < 2:
+			scene.ui.pour.button_up.emit()
+	require(not scene.watering_active and scene.game.data.garden.plan.action == "water",
+		"real-time hold input completes all three seedlings through the normal activity")
+	await create_timer(4.9).timeout
+	require(scene.game.data.garden.wild == 3 and scene.game.data.garden.records.back().action == "water",
+		"real-time activity finishes with one persisted watering memory")
 	scene.queue_free()
 	await process_frame
 

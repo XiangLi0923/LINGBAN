@@ -9,10 +9,11 @@ const MAX_RECORDS = 36
 const PLOT = {"wild": "野花角", "tidy": "石阶小径"}
 const INTENT = {"wild": "给野花留一角", "tidy": "希望小径好走"}
 const MODE = {"together": "一起观察", "delegated": "这次由灵伴决定", "self": "灵伴自行发起"}
-const ACTION = {"observe": "停下来观察", "seed": "留下种牌", "sprout": "照看新芽", "tidy": "归拢踏石"}
+const ACTION = {"observe": "停下来观察", "seed": "留下种牌", "sprout": "照看新芽", "tidy": "归拢踏石",
+	"water": "一起给新芽浇水", "bloom": "照看花苞", "press": "留下一页花笺"}
 
 static func fresh() -> Dictionary:
-	return {"wild": 0, "tidy": false, "intent": {}, "shared": {}, "allowed": false,
+	return {"wild": 0, "tidy": false, "round": 0, "intent": {}, "shared": {}, "allowed": false,
 		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0}
 
 static func say(text: String) -> Dictionary:
@@ -72,6 +73,16 @@ static func act(data: Dictionary, kind: String, args: Dictionary, now: float) ->
 			else:
 				_begin(g, choose(g), "delegated", now)
 			return _result(true, plan_text(g.plan))
+		"garden_water", "garden_press":
+			if not g.plan.is_empty() or not data.trip.is_empty():
+				return _result(false, "等我把眼前这件小事做完，再一起去。")
+			var water = kind == "garden_water"
+			if (water and int(g.wild) != 2) or (not water and int(g.wild) != 4):
+				return _result(false, "新芽还没有准备好喝水。" if water else "再等这茬新花开好，我们就能留一朵在小屋里。")
+			var choice = {"action": "water" if water else "press", "plot": "wild", "basis": "invitation",
+				"reason": "你陪我给三株新芽浇水，想看看它们之后的样子。" if water else "你邀请我把这一茬的一朵花留进花笺里，种牌下再等下一茬。"}
+			_begin(g, choice, "together", now)
+			return _result(true, plan_text(g.plan))
 		"garden_seen":
 			g.seen = int(g.next_id) - 1
 			return _result(true, "")
@@ -81,10 +92,11 @@ static func _result(ok: bool, message: String) -> Dictionary:
 	return {"ok": ok, "text": message}
 
 static func choose(g: Dictionary) -> Dictionary:
-	var can_wild = int(g.wild) < 2
+	var can_wild = int(g.wild) < 2 or int(g.wild) == 3
 	var can_tidy = not g.tidy
 	if not can_wild and not can_tidy:
-		return {"action": "observe", "plot": "wild", "reason": "花角和小径都已经安顿好了，想停一会儿。", "basis": "environment"}
+		var reason = "新芽在等水。我想等你回来一起照料它们。" if int(g.wild) == 2 else "新花已经开好，想等你一起把这一茬留在小屋里。"
+		return {"action": "observe", "plot": "wild", "reason": reason, "basis": "environment"}
 	var plot = "wild" if can_wild else "tidy"
 	var basis = "environment"
 	var reason = "这里还有一处可以照料。"
@@ -99,7 +111,11 @@ static func choose(g: Dictionary) -> Dictionary:
 		reason = "上次在这里停留过，想接着看看。"
 	elif can_wild and can_tidy:
 		reason = "两处都可以照料，先去离家门较近的野花角。"
-	var action = ("seed" if int(g.wild) == 0 else "sprout") if plot == "wild" else "tidy"
+	var action = "tidy"
+	if plot == "wild":
+		action = "seed" if int(g.wild) == 0 else ("bloom" if int(g.wild) == 3 else "sprout")
+		if action == "bloom":
+			reason += " 我们一起浇过水，想看看那几片叶子后来怎样了。"
 	return {"action": action, "plot": plot, "reason": reason, "basis": basis}
 
 static func _begin(g: Dictionary, choice: Dictionary, mode: String, started: float) -> void:
@@ -143,17 +159,22 @@ static func advance(data: Dictionary, now: float, catch_up: bool = false) -> boo
 static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 	var record: Dictionary = g.plan.duplicate()
 	g.plan = {}
-	var before = {"wild": g.wild, "tidy": g.tidy}
+	var before = {"wild": g.wild, "tidy": g.tidy, "round": g.round}
 	match record.action:
 		"seed": g.wild = 1
 		"sprout": g.wild = 2
 		"tidy": g.tidy = true
-	var changed = before.wild != g.wild or before.tidy != g.tidy
+		"water": g.wild = 3
+		"bloom": g.wild = 4
+		"press":
+			g.wild = 1
+			g.round = int(g.round) + 1
+	var changed = before.wild != g.wild or before.tidy != g.tidy or before.round != g.round
 	if not changed and record.mode == "self":
 		return
 	record.id = int(g.next_id)
 	record.before = before
-	record.after = {"wild": g.wild, "tidy": g.tidy}
+	record.after = {"wild": g.wild, "tidy": g.tidy, "round": g.round}
 	record.offline = catch_up
 	g.next_id = int(g.next_id) + 1
 	g.records.append(record)
@@ -172,10 +193,17 @@ static func result_text(record: Dictionary) -> String:
 		"seed": return "野花角多了一枚种牌。"
 		"sprout": return "种牌旁冒出了几片新叶。"
 		"tidy": return "散落的石块排回了路边。"
+		"water": return "我们一起给三株新芽浇了水，叶片舒展开来。"
+		"bloom": return "浇过水的那片新芽，开出了这一茬的小花。"
+		"press": return "小屋里多了一页花笺，种牌旁又留出了一角。"
 	return "在%s一起看了一会儿。" % PLOT[record.plot] if record.mode == "together" else "在%s停下来观察了一会儿。" % PLOT[record.plot]
 
-static func valid(g: Variant) -> bool:
+static func valid(g: Variant, schema: int = 3) -> bool:
 	if not g is Dictionary or not _plots_valid(g):
+		return false
+	if schema == 2 and g.wild > 2:
+		return false
+	if schema >= 3 and (not _number(g.get("round")) or floorf(float(g.round)) != float(g.round)):
 		return false
 	if not g.get("allowed") is bool or not _number(g.get("next_at")) or not _number(g.get("next_id")) or not _number(g.get("seen")):
 		return false
@@ -198,7 +226,7 @@ static func valid(g: Variant) -> bool:
 	return true
 
 static func _plots_valid(g: Variant) -> bool:
-	return g is Dictionary and _number(g.get("wild")) and g.wild <= 2 and floorf(g.wild) == g.wild and g.get("tidy") is bool
+	return g is Dictionary and _number(g.get("wild")) and g.wild <= 4 and floorf(g.wild) == g.wild and g.get("tidy") is bool and (not g.has("round") or (_number(g.round) and floorf(float(g.round)) == float(g.round)))
 
 static func _action_valid(record: Dictionary) -> bool:
 	return PLOT.has(record.get("plot")) and ACTION.has(record.get("action")) and MODE.has(record.get("mode")) and record.get("reason") is String and record.reason.length() <= 160 and record.get("basis") in ["intention", "experience", "environment", "invitation"] and _number(record.get("start")) and _number(record.get("due")) and record.start <= record.due

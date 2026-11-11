@@ -28,6 +28,7 @@ var actor_radius = 0.0
 var now_override = -1.0
 var drawn_plots = {"wild": 0, "tidy": false}
 var drew_actor = false
+var drew_keepsake = false
 var paper_font: Font
 
 func _ready() -> void:
@@ -92,6 +93,11 @@ func _draw() -> void:
 	var mood = "happy" if bounce > 0.0 else "idle"
 	var look = 0.0
 	var working = false
+	drew_keepsake = not is_garden and int(g.round) > 0
+	if drew_keepsake:
+		var page_pos = _at(Vector2(0.25, 0.79))
+		page_pos.x = clampf(page_pos.x, 52.0, size.x * 0.31)
+		_draw_keepsake(page_pos, unit)
 	if is_garden:
 		drawn_plots = {"wild": int(g.wild), "tidy": g.tidy}
 		_draw_steps(_at(PATH), unit, g.tidy)
@@ -125,8 +131,8 @@ func _draw() -> void:
 		var plot_pos = _at(WILD if plan.plot == "wild" else PATH)
 		for i in range(3):
 			var lift = fmod(elapsed * 25 + i * 7, 21.0)
-			draw_circle(plot_pos + Vector2((i - 1) * unit * 0.24, -lift), 2.0,
-				Color(1.0, 0.93, 0.63, 0.75 - lift / 32.0), true, -1, true)
+			var tint = Color(0.39, 0.64, 0.72, 0.75 - lift / 32.0) if plan.action == "water" else Color(1.0, 0.93, 0.63, 0.75 - lift / 32.0)
+			draw_circle(plot_pos + Vector2((i - 1) * unit * 0.24, -lift), 2.0, tint, true, -1, true)
 	if wipe > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.99, 0.95, 0.81, wipe * 2.0))
 
@@ -157,12 +163,20 @@ func _draw_bed(origin: Vector2, u: float, stage: int) -> void:
 		_flower(origin + offset, u * (0.60 + 0.10 * float(i % 4)), i)
 	if stage >= 2:
 		for i in range(3):
-			var base = origin + Vector2((0.72 + i * 0.23) * u, (0.24 - i * 0.11) * u)
+			var base = origin + Vector2((0.72 + i * 0.37) * u, (0.24 - i * 0.18) * u)
+			if stage >= 3:
+				Pet.ellipse(self, base + Vector2(0, 2), Vector2(u * 0.16, u * 0.055), Color("89906a"))
+			if stage >= 4:
+				_flower(base, u * (0.91 + i * 0.13), i + 10, Color("e5b0a4"))
+				continue
 			draw_line(base, base - Vector2(0, 0.40 * u), Color("566744"), 1.8, true)
 			Pet.ellipse(self, base + Vector2(-u * 0.08, -u * 0.29), Vector2(u * 0.07, u * 0.17),
 				Color("a9c278"), Color("617d49"), 0.1, -0.75)
 			Pet.ellipse(self, base + Vector2(u * 0.08, -u * 0.38), Vector2(u * 0.067, u * 0.14),
 				Color("b4c989"), Color("617d49"), 0.1, 0.78)
+			if stage == 3:
+				Pet.ellipse(self, base - Vector2(0, u * 0.48), Vector2(u * 0.075, u * 0.11),
+					Color("c2b988"), Color("718252"), 0.1)
 	if stage >= 1:
 		var pole = origin + Vector2(u * 0.45, u * 0.21)
 		draw_line(pole, pole - Vector2(0.04, 0.65) * u, Color("795c3b"), maxf(2.0, u * 0.07), true)
@@ -176,7 +190,7 @@ func _draw_bed(origin: Vector2, u: float, stage: int) -> void:
 		draw_string(paper_font, board.position + Vector2((tag_size.x - span.x) * 0.5, tag_size.y * 0.73),
 			phrase, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, Color("523e27"))
 
-func _flower(base: Vector2, length: float, i: int) -> void:
+func _flower(base: Vector2, length: float, i: int, petal_tint: Color = Color.TRANSPARENT) -> void:
 	var sway = sin(elapsed * 1.55 + i) * length * 0.07 + (float(i % 3) - 1.0) * length * 0.18
 	var crown = base + Vector2(sway, -length)
 	draw_line(base, crown, Color("657549"), maxf(1.1, length * 0.042), true)
@@ -187,10 +201,28 @@ func _flower(base: Vector2, length: float, i: int) -> void:
 	for j in range(5):
 		var angle = TAU * j / 5.0 + float(i) * 0.6
 		var petal = crown + Vector2(cos(angle), sin(angle)) * length * 0.17
-		Pet.ellipse(self, petal, Vector2(length * 0.112, length * 0.155),
-			Color("f7e6a7") if i % 3 == 0 else Color("eec95f"), Color("ba9a53"), 0.06, angle + PI / 2.0)
+		var tint = petal_tint if petal_tint.a > 0.0 else (Color("f7e6a7") if i % 3 == 0 else Color("eec95f"))
+		Pet.ellipse(self, petal, Vector2(length * 0.112, length * 0.155), tint, Color("ba9a53"), 0.06, angle + PI / 2.0)
 	draw_circle(crown, length * 0.10, Color("ba8744"), true, -1, true)
 	draw_circle(crown + Vector2(-1, -1), length * 0.047, Color("f8db76"), true, -1, true)
+
+func _draw_keepsake(origin: Vector2, unit: float) -> void:
+	var u = clampf(unit, 23.0, 47.0)
+	var sheet = Rect2(origin - Vector2(1.1, 1.55) * u, Vector2(2.2, 2.65) * u)
+	draw_rect(Rect2(sheet.position + Vector2(3, 5), sheet.size), Color(0.26, 0.20, 0.12, 0.15))
+	draw_rect(sheet, Color("f4e5bf"))
+	draw_rect(sheet, Color("a8946c"), false, 1.2)
+	draw_line(origin + Vector2(-0.44, 0.29) * u, origin + Vector2(0.18, -0.83) * u, Color("7c8250"), 1.8, true)
+	Pet.ellipse(self, origin + Vector2(-0.12, -0.13) * u, Vector2(0.12, 0.39) * u, Color("a8a974"), Color("7e8054"), 0.08, -0.87)
+	var flower_center = origin + Vector2(0.17, -0.77) * u
+	for i in range(5):
+		var angle = i * TAU / 5.0
+		Pet.ellipse(self, flower_center + Vector2(cos(angle), sin(angle)) * u * 0.25,
+			Vector2(0.18, 0.27) * u, Color("dca69a"), Color("ac8372"), 0.08, angle + PI / 2.0)
+	draw_circle(flower_center, u * 0.115, Color("bca05e"), true, -1, true)
+	for i in range(2):
+		var start = origin + Vector2(-0.71, 0.62 + i * 0.14) * u
+		draw_line(start, start + Vector2((1.30 - i * 0.19) * u, 0), Color("bba881"), 1.0, true)
 
 func _gui_input(event: InputEvent) -> void:
 	if not event is InputEventMouseButton or not event.pressed or event.button_index != MOUSE_BUTTON_LEFT:

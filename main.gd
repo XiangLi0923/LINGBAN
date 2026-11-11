@@ -3,6 +3,7 @@ extends Node
 const State = preload("res://state.gd")
 const Garden = preload("res://garden.gd")
 const World = preload("res://world.gd")
+const Watering = preload("res://watering.gd")
 const COLORS = ["#90baa7", "#8ab9c7", "#ddad8a", "#b9aacb", "#d4c680"]
 const INK = Color("41372a")
 const MUTED = Color("67563e")
@@ -25,6 +26,9 @@ var mini_value = 0.5
 var mini_attempts = 0
 var mini_hits = 0
 var title_font: Font
+var watering_active = false
+var watering: Control
+var water_dialog: AcceptDialog
 
 func _ready() -> void:
 	qa_mode = "--qa" in OS.get_cmdline_user_args()
@@ -154,7 +158,7 @@ func _build() -> void:
 	var brand = _line(header, "灵伴", 31, INK, true)
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
 	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ui.edition = _line(header, "叶间绘本    /    试玩 0.2", 14, MUTED)
+	ui.edition = _line(header, "叶间绘本    /    试玩 0.3", 14, MUTED)
 	ui.edition.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ui.edition.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var space = Control.new()
@@ -243,7 +247,7 @@ func _build_create(panel: VBoxContainer) -> void:
 	ui.colors = colors
 	_button(panel, "开始相处", _create, "create")
 	name_field.text_submitted.connect(func(_value): _create())
-	_button(panel, "带入 V0.1 存档…", _choose_legacy, "legacy")
+	_button(panel, "带入 0.1／0.2 存档…", _choose_legacy, "legacy")
 
 func _build_home(panel: VBoxContainer) -> void:
 	ui.home_panel = panel
@@ -258,11 +262,17 @@ func _build_home(panel: VBoxContainer) -> void:
 	var extras = _row(panel)
 	_button(extras, "记下反馈", _feedback)
 	_button(extras, "打开存档", _open_save)
+	ui.home_keepsake = _line(panel, "", 15, MUTED)
+	var reminisce = _row(panel)
+	_button(reminisce, "说说刚才的事", func(): _ask_about("刚才做了什么"), "recall")
+	_button(reminisce, "为什么这样做", func(): _ask_about("为什么这么做"), "why")
 
 func _build_garden(panel: VBoxContainer) -> void:
 	ui.garden_panel = panel
 	ui.plot_text = _line(panel, "", 15, MUTED)
 	ui.action_status = _line(panel, "", 14, MUTED)
+	_button(panel, "一起给新芽浇水", _start_watering, "water")
+	_button(panel, "留一朵在小屋花笺里", func(): _act("garden_press"), "press_flower")
 	_button(panel, "一起看看这里", func(): _act("garden_observe", {"plot": selected}), "observe")
 	_button(panel, "这次你来决定", func(): _act("garden_delegate"), "delegate")
 	_button(panel, "独处时也可以去花园", _toggle_allow, "allow")
@@ -303,6 +313,15 @@ func _resize() -> void:
 	ui.spread.add_theme_constant_override("separation", 9 if compact else 16)
 	ui.paper.custom_minimum_size.x = 0 if compact else clampf(viewport_size.x * 0.29, 320.0, 430.0)
 	world.custom_minimum_size.y = clampf(viewport_size.x * 0.71, 242.0, 355.0) if compact else clampf(viewport_size.y - 200.0, 360.0, 565.0)
+	for child in ui.root.get_children():
+		if child is AcceptDialog and child.visible and child.has_meta("body_height"):
+			_fit_dialog(child)
+
+func _fit_dialog(dialog: AcceptDialog) -> void:
+	var available = get_window().size
+	dialog.min_size = Vector2i(mini(380, available.x - 36), 150)
+	dialog.size = Vector2i(dialog.min_size.x, mini(int(dialog.get_meta("body_height")), available.y - 60))
+	dialog.position = (available - dialog.size) / 2
 
 func _create() -> void:
 	if _act("create", {"name": ui.name_input.text, "color": COLORS[ui.colors.selected]}):
@@ -336,7 +355,9 @@ func _plot_description(plot: String) -> String:
 		return "石阶小径 · 踏石已经排回路边，原来的落脚处空了出来。" if garden.tidy else "石阶小径 · 两块踏石散在路上，可以一起过去看看。"
 	match int(garden.wild):
 		1: return "野花角 · 花旁立着一枚种牌。点手记可以回看是谁放下的。"
-		2: return "野花角 · 种牌边冒出了几片新叶。"
+		2: return "野花角 · 新芽长出来了。可以陪灵伴给三株新芽一点水。"
+		3: return "野花角 · 叶片已经舒展开。下一次来，让灵伴照看花苞。"
+		4: return "野花角 · 这一茬新花开好了。可以一起留一朵在小屋花笺里。"
 	return "野花角 · 几枝花沿着坡边长，泥土上还没有种牌。"
 
 func _toggle_allow() -> void:
@@ -443,7 +464,8 @@ func _process(delta: float) -> void:
 	if clock_accum >= 0.45:
 		clock_accum = 0.0
 		var now = _now()
-		_advance(now)
+		if not watering_active:
+			_advance(now)
 		if view == "garden" and game.data.created:
 			ui.action_status.text = _activity()
 
@@ -455,6 +477,10 @@ func _activity() -> String:
 		return "旧行程还在路上。"
 	if g.shared.is_empty():
 		return "先和灵伴在一处停留，之后就能让它自己照料花园。"
+	if int(g.wild) == 2 and g.tidy:
+		return "灵伴想和你一起给新芽浇水。"
+	if int(g.wild) == 4 and g.tidy:
+		return "这一茬花已经开好，可以一起留下花笺。"
 	if g.allowed:
 		var remaining = maxi(0, ceili(float(g.next_at) - _now()))
 		return "已允许独自出门 · 约 %d 秒后有下一次活动机会" % remaining
@@ -483,7 +509,15 @@ func _refresh() -> void:
 	ui.spot_wild.set_pressed_no_signal(selected == "wild")
 	ui.spot_tidy.set_pressed_no_signal(selected == "tidy")
 	ui.plot_text.text = "野花角 · %s    /    小径 · %s" % [
-		["野花初开", "立起种牌", "新叶冒出"][int(g.wild)], "踏石归位" if g.tidy else "踏石散落"]
+		["野花初开", "立起种牌", "新芽等水", "叶片舒展", "这一茬开花了"][int(g.wild)], "踏石归位" if g.tidy else "踏石散落"]
+	ui.water.visible = int(g.wild) == 2
+	ui.water.disabled = active
+	ui.press_flower.visible = int(g.wild) == 4
+	ui.press_flower.disabled = active
+	ui.home_keepsake.visible = int(g.round) > 0
+	ui.home_keepsake.text = "窗边留着我们一起做的花笺。"
+	ui.recall.disabled = g.records.is_empty()
+	ui.why.disabled = g.records.is_empty()
 	ui.action_status.text = _activity()
 	ui.observe.disabled = active
 	ui.delegate.disabled = active or g.shared.is_empty()
@@ -499,7 +533,7 @@ func _refresh() -> void:
 		_fill_journal()
 	world.now_override = manual_time
 	world.show_world(d, "garden" if garden_view else "home", selected if garden_view else "")
-	ui.footer.text = "叶间绘本 0.2   ·   本机存档已保存 %d 次" % game.sequence
+	ui.footer.text = "叶间绘本 0.3   ·   进度已留在本机"
 
 func _clear(container: Node) -> void:
 	for child in container.get_children():
@@ -514,6 +548,8 @@ func _fill_journal() -> void:
 		_line(ui.journal, "花园意向 · " + Garden.INTENT[g.intent.key], 15, MUTED)
 	if not g.shared.is_empty():
 		_line(ui.journal, "初次相处 · 我们一起看过" + Garden.PLOT[g.shared.plot] + "。", 15, MUTED)
+	if int(g.round) > 0:
+		_line(ui.journal, "小屋花笺 · 我们已经一起留下过花开的样子。", 15, MUTED)
 	if g.records.is_empty() and data.events.is_empty():
 		_line(ui.journal, "等我们一起到花园里看看，这里就会留下第一页。", 16, MUTED)
 	for i in range(g.records.size() - 1, maxi(-1, g.records.size() - 19), -1):
@@ -539,6 +575,59 @@ func _send_chat() -> void:
 	_say(response.reply)
 	world.react()
 	_show_candidates(response.candidates)
+
+func _ask_about(text: String) -> void:
+	_say(game.local_reply(text).reply)
+	_clear(ui.candidates)
+	world.react()
+
+func _start_watering() -> void:
+	if watering_active or int(game.data.garden.wild) != 2 or not game.data.garden.plan.is_empty() or not game.data.trip.is_empty():
+		return
+	water_dialog = _dialog("一起给新芽一点水", "先放下", 402)
+	var panel = _column(water_dialog, 8)
+	var hint = _line(panel, "按住一株新芽，慢慢给它浇水。\n也可用左右键选，按住空格浇。", 14, MUTED)
+	hint.autowrap_mode = TextServer.AUTOWRAP_OFF
+	watering = Watering.new()
+	watering.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.add_child(watering)
+	var controls = _row(panel)
+	_button(controls, "上一株", func(): watering.select_plant(watering.selected - 1))
+	var pour = _button(controls, "按住浇水", func(): pass, "pour")
+	pour.button_down.connect(func(): watering.hold(true))
+	pour.button_up.connect(func(): watering.hold(false))
+	_button(controls, "下一株", func(): watering.select_plant(watering.selected + 1))
+	ui.water_hint = _line(panel, "先选一株，让水慢慢落在叶片旁。", 14, MUTED)
+	watering.progress_changed.connect(func():
+		ui.water_hint.text = "这株喝到了水，再挪到旁边看看。" if watering.levels[watering.selected] >= 1.0 else "慢慢来，给这株一点水。")
+	ui.water_retry = _button(panel, "再试一次保存浇水", _finish_watering)
+	ui.water_retry.hide()
+	watering.completed.connect(_finish_watering)
+	water_dialog.window_input.connect(func(event):
+		if is_instance_valid(watering) and watering.handle_key(event):
+			water_dialog.set_input_as_handled())
+	water_dialog.confirmed.connect(_cancel_watering)
+	water_dialog.canceled.connect(_cancel_watering)
+	watering_active = true
+	water_dialog.popup_centered(water_dialog.size)
+
+func _cancel_watering() -> void:
+	watering_active = false
+	if is_instance_valid(watering):
+		watering.hold(false)
+
+func _finish_watering() -> void:
+	if not watering_active or not watering.finished:
+		return
+	if not _act("garden_water"):
+		ui.water_retry.show()
+		ui.water_hint.text = "浇水做完了，等进度保存好再回花园。"
+		water_dialog.set_meta("body_height", 480)
+		_fit_dialog(water_dialog)
+		return
+	watering_active = false
+	water_dialog.hide()
+	water_dialog.queue_free()
 
 func _show_intents() -> void:
 	_say("你希望以后怎样照料这座花园？选一条确认，也可以暂时跳过。")
@@ -574,12 +663,13 @@ func _dialog(title: String, ok_text: String = "收起", height: int = 236) -> Ac
 	var dialog = AcceptDialog.new()
 	dialog.title = title
 	dialog.ok_button_text = ok_text
+	dialog.set_meta("body_height", height)
 	dialog.min_size = Vector2i(mini(380, get_window().size.x - 36), 150)
 	dialog.wrap_controls = false
 	dialog.unresizable = true
 	dialog.theme = ui.root.theme
 	ui.root.add_child(dialog)
-	dialog.size = Vector2i(dialog.min_size.x, mini(height, get_window().size.y - 60))
+	_fit_dialog(dialog)
 	dialog.confirmed.connect(dialog.queue_free)
 	dialog.canceled.connect(dialog.queue_free)
 	return dialog
@@ -745,7 +835,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 V0.1 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1／0.2 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -760,14 +850,14 @@ func _choose_legacy() -> void:
 
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
-	if not game.import_legacy(folder):
-		_say("这处没有找到可读取的 V0.1 进度。请选择旧版目录里的「灵伴存档」。")
+	if not game.import_previous(folder):
+		_say("这处没有找到可读取的旧版进度。请选择 0.1 或 0.2 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before
 		_say("新目录暂时无法保存，旧档还在原来的位置。")
 		return false
-	_say("欢迎回来，%s。旧手记已经带过来，花园从新的一页开始。" % game.data.name)
+	_say("欢迎回来，%s。之前的模样和经历都带过来了，可以接着去看看花园。" % game.data.name)
 	_advance(_now(), true)
 	_refresh()
 	return true
