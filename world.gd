@@ -30,6 +30,7 @@ var now_override = -1.0
 var drawn_plots = {"wild": 0, "tidy": false}
 var drew_actor = false
 var drew_keepsake = false
+var drew_collection = {"leaf": false, "stone": false}
 var drew_guest = false
 var guest_foot = Vector2.ZERO
 var guest_radius = 0.0
@@ -100,6 +101,9 @@ func _draw() -> void:
 	var working = false
 	drew_guest = false
 	drew_keepsake = not is_garden and int(g.round) > 0
+	drew_collection = {"leaf": false, "stone": false}
+	if not is_garden:
+		_draw_collection(g, unit)
 	if drew_keepsake:
 		var page_pos = _at(Vector2(0.25, 0.79))
 		page_pos.x = clampf(page_pos.x, 52.0, size.x * 0.31)
@@ -149,6 +153,26 @@ func _draw() -> void:
 			draw_circle(plot_pos + Vector2((i - 1) * unit * 0.24, -lift), 2.0, tint, true, -1, true)
 	if wipe > 0.0:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.99, 0.95, 0.81, wipe * 2.0))
+
+func _draw_collection(g: Dictionary, unit: float) -> void:
+	var wishes: Dictionary = g.wishes
+	drew_collection = {"leaf": wishes.leaf and wishes.show_leaf, "stone": wishes.stone and wishes.show_stone}
+	if not drew_collection.leaf and not drew_collection.stone:
+		return
+	var u = clampf(unit, 22.0, 45.0)
+	var origin = _at(Vector2(0.22, 0.54))
+	origin.x = clampf(origin.x, u * 1.1, size.x - u * 1.1)
+	Pet.ellipse(self, origin + Vector2(0, u * 0.10), Vector2(u * 1.02, u * 0.38), Color("d5bd89"), Color("9c845d"), 0.05)
+	if drew_collection.leaf:
+		var leaf = origin + Vector2(-u * 0.27, -u * 0.14)
+		Pet.ellipse(self, leaf, Vector2(u * 0.25, u * 0.56), Color("b7a15f"), Color("7d7549"), 0.06, -0.66)
+		draw_line(leaf + Vector2(u * 0.28, u * 0.38), leaf - Vector2(u * 0.27, u * 0.36), Color("7d7549"), 1.4, true)
+		for side in [-1, 1]:
+			draw_line(leaf, leaf + Vector2(side * u * 0.21, -u * 0.08), Color("8c8051"), 1, true)
+	if drew_collection.stone:
+		var stone = origin + Vector2(u * 0.46, -u * 0.11)
+		Pet.ellipse(self, stone, Vector2(u * 0.31, u * 0.24), Color("aeb6a4"), Color("7b816d"), 0.08, -0.15)
+		Pet.ellipse(self, stone - Vector2(u * 0.05, u * 0.09), Vector2(u * 0.17, u * 0.08), Color("c4c9b3"))
 
 func _draw_guest(g: Dictionary, plan: Dictionary, now: float) -> void:
 	var plot = str(plan.plot) if not plan.is_empty() and plan.action in Garden.GUEST_ACTIONS else str(g.guest.plot)

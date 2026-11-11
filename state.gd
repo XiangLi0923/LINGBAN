@@ -13,7 +13,7 @@ var storage_prefix = "companion"
 var loaded_version = 0
 
 func fresh() -> Dictionary:
-	return {"version": 4, "created": false, "name": "小蓝", "color": "#8ac9db",
+	return {"version": 5, "created": false, "name": "小蓝", "color": "#8ac9db",
 		"care": 0, "games": 0, "visits": 0, "nature": 0, "craft": 0,
 		"style": "brief", "form": "base", "previous_form": "base", "evolved": false,
 		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1, "garden": Garden.fresh()}
@@ -155,6 +155,9 @@ func describe(event: Dictionary) -> String:
 	return "%s 带回了%s！" % [event.fact, event.item]
 
 func local_reply(text: String) -> Dictionary:
+	if Garden._any(text, ["想做什么", "自己的想法", "小念头", "小心愿", "想去哪"]):
+		var proposal = Garden.wish(data)
+		return {"reply": proposal.reason if not proposal.is_empty() else "现在没有新的小念头。可以先陪你待着，等下一段经历。", "candidates": []}
 	var record_reply = reply_about_garden(text)
 	if not record_reply.is_empty():
 		return {"reply": record_reply, "candidates": []}
@@ -260,7 +263,9 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 		data.garden.round = 0
 	if not data.garden.has("guest"):
 		data.garden.guest = Garden.fresh_guest()
-	data.version = 4
+	if not data.garden.has("wishes"):
+		data.garden.wishes = Garden.fresh_wishes()
+	data.version = 5
 	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"
 	return true
@@ -278,7 +283,7 @@ func import_previous(folder: String) -> bool:
 	if data.created:
 		return false
 	var previous = get_script().new()
-	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3] or not previous.data.created:
+	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3, 4] or not previous.data.created:
 		return false
 	data = previous.data
 	return true
@@ -330,7 +335,7 @@ func _valid(value: Variant) -> bool:
 				return false
 		elif expected != actual:
 			return false
-	if int(value.version) not in [1, 2, 3, 4] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
+	if int(value.version) not in [1, 2, 3, 4, 5] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
 		return false
 	if int(value.version) >= 2 and not Garden.valid(value.get("garden"), int(value.version)):
 		return false

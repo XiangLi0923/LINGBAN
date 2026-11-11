@@ -68,9 +68,12 @@ func _run() -> void:
 	_check_v02_import()
 	_check_guest_rules()
 	_check_v03_import()
+	_check_wish_rules()
+	_check_v04_import()
 	await _check_windows()
 	await _check_wild_view()
 	await _check_guest_ui()
+	await _check_wish_ui()
 	if "--live-clock" in OS.get_cmdline_user_args():
 		await _check_real_timer()
 	print("CHECK RESULT passed=", checks, " failed=", failures)
@@ -193,7 +196,7 @@ func _check_v02_import() -> void:
 	var source = path.path_join("companion-1.json")
 	var hash = FileAccess.get_sha256(source)
 	var next = State.new()
-	require(next.import_previous(path) and next.data.version == 4 and next.data.garden.round == 0 and
+	require(next.import_previous(path) and next.data.version == 5 and next.data.garden.round == 0 and
 		next.data.name == "第二版的伙伴" and next.data.color == previous.data.color and
 		next.data.garden.intent.key == "wild", "a V0.2 companion retains its garden, color and confirmed memory")
 	require(Garden.advance(next.data, 40) and next.data.garden.wild == 1 and not Garden.advance(next.data, 40),
@@ -489,6 +492,14 @@ func _check_real_timer() -> void:
 	await create_timer(4.9).timeout
 	require(scene.game.data.garden.guest.leafnote and not scene.game.data.garden.guest.waiting,
 		"real-time joint resident activity persists its own garden object")
+	await create_timer(3.5).timeout
+	scene._act("garden_allow", {"enabled": false})
+	scene.ui.back_home.pressed.emit()
+	scene.ui.wish_alone.pressed.emit()
+	await create_timer(4.9).timeout
+	require(scene.game.data.garden.wishes.leaf and not scene.game.data.garden.allowed and
+		scene.game.data.garden.records.back().action == "collectleaf",
+		"real-time one-off wish completes and preserves the absence of ongoing permission")
 	scene.queue_free()
 	await process_frame
 
@@ -579,7 +590,7 @@ func _check_v03_import() -> void:
 	var file = folder.path_join("companion-1.json")
 	var digest = FileAccess.get_sha256(file)
 	var imported = State.new()
-	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 4 and
+	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 5 and
 		imported.data.garden.round == 2 and imported.data.garden.guest.visits == 0, "V0.3 migration preserves keepsakes and creates an unvisited resident state")
 	require(Garden.advance(imported.data, 24) and imported.data.garden.wild == 4 and not Garden.advance(imported.data, 24),
 		"an in-flight V0.3 action completes exactly once after migration")
@@ -698,6 +709,198 @@ func _check_guest_ui() -> void:
 	await process_frame
 	root.size = Vector2i(1280, 800)
 
+func _wish_seed() -> RefCounted:
+	var state = State.new()
+	state.act("create", {"name": "小满"}, 10)
+	state.act("garden_observe", {"plot": "wild"}, 10)
+	Garden.advance(state.data, 14)
+	state.act("garden_delegate", {}, 20)
+	Garden.advance(state.data, 24)
+	return state
+
+func _wish_args(state: RefCounted, mode: String = "together") -> Dictionary:
+	var proposal = Garden.wish(state.data)
+	return {"source": proposal.get("source", -1), "action": proposal.get("action", ""), "mode": mode}
+
+func _check_wish_rules() -> void:
+	var empty = State.new()
+	empty.act("create", {"name": "尚无经历"}, 1)
+	empty.act("remember", {"key": "nature", "text": "自然观察"}, 1)
+	require(Garden.wish(empty.data).is_empty(), "confirmed interest alone cannot invent a wish or supporting experiences")
+	for t in [10, 20]:
+		empty.act("garden_observe", {"plot": "wild"}, t)
+		Garden.advance(empty.data, t + 4)
+	require(Garden.wish(empty.data).is_empty(), "repeating the same observation is not two different supporting experiences")
+	var state = _wish_seed()
+	var before = JSON.stringify(state.data)
+	var proposal = Garden.wish(state.data)
+	require(proposal.action == "collectleaf" and proposal.evidence.size() == 2 and before == JSON.stringify(state.data),
+		"different real experiences produce a read-only proposal with concrete supporting records")
+	Garden.advance(state.data, 100000, true)
+	require(state.data.garden.plan.is_empty() and not state.data.garden.wishes.leaf,
+		"an unaccepted wish cannot start online or during offline catch-up")
+	state.act("garden_observe", {"plot": "tidy"}, 30)
+	Garden.advance(state.data, 34)
+	state.act("garden_delegate", {}, 35)
+	Garden.advance(state.data, 39)
+	require(Garden.wish(state.data).action == "collectstone", "the most recent eligible experiences can suggest the path collection")
+	state.act("remember", {"key": "nature", "text": "自然观察"}, 40)
+	require(Garden.wish(state.data).action == "collectleaf", "confirmed interest orders only the candidates supported by actual experiences")
+	state.act("garden_intent", {"key": "tidy"}, 40)
+	require(Garden.wish(state.data).action == "collectstone", "the current confirmed garden intention takes precedence among eligible wishes")
+	var args = _wish_args(state)
+	state.act("garden_wish_later", args, 40)
+	require(Garden.wish(state.data).is_empty() and not state.data.garden.allowed and state.data.garden.plan.is_empty(),
+		"later suppresses all current proposals without granting permission or erasing history")
+	var folder = _fixture("postponed-wish")
+	state.save_to(folder)
+	var resumed = State.new()
+	require(resumed.load_from(folder) and Garden.wish(resumed.data).is_empty(), "postponing persists across reopening")
+	state.act("garden_observe", {"plot": "tidy"}, 50)
+	Garden.advance(state.data, 54)
+	require(not Garden.wish(state.data).is_empty() and state.data.garden.records.size() == 5,
+		"a later actual experience can make room for a new proposal while preserving past records")
+	require(not state.act("garden_wish", args, 55).ok and state.data.garden.plan.is_empty(), "an outdated proposal cannot start a changed plan")
+	args = _wish_args(state, "self")
+	require(not state.act("garden_wish", args, 55).ok, "wish acceptance cannot silently grant standing autonomous permission")
+	args.mode = "delegated"
+	require(state.act("garden_wish", args, 55).ok and not state.data.garden.allowed and not state.act("garden_wish", args, 56).ok,
+		"a one-off acceptance starts one action without changing the ongoing permission")
+	var running = _fixture("wish-running")
+	state.save_to(running)
+	resumed = State.new()
+	require(resumed.load_from(running) and Garden.advance(resumed.data, 59, true) and
+		resumed.data.garden.wishes.stone and not resumed.data.garden.wishes.leaf and not resumed.data.garden.allowed,
+		"an accepted wish resumes once offline and preserves its one-off authorization")
+	require(not Garden.advance(resumed.data, 1000, true) and not resumed.act("garden_wish", args, 1001).ok,
+		"reopening again cannot duplicate an already completed collection")
+	before = JSON.stringify(resumed.data.garden.records)
+	resumed.act("garden_display", {"item": "stone", "visible": false}, 1002)
+	require(not resumed.data.garden.wishes.show_stone and resumed.data.garden.wishes.stone and
+		before == JSON.stringify(resumed.data.garden.records), "putting away a collection preserves ownership and its actual history")
+	require(not resumed.act("garden_display", {"item": "leaf", "visible": true}, 1002).ok,
+		"display controls cannot materialize an uncollected object")
+	resumed.act("garden_display", {"item": "stone", "visible": true}, 1003)
+	resumed.save_to(_fixture("wish-display"))
+	require(resumed.data.garden.wishes.show_stone and "我在小径" in resumed.local_reply("刚才发生了什么").reply,
+		"a solo result uses the actual solo perspective rather than claiming a shared outing")
+	var broken = resumed.data.garden.duplicate(true)
+	broken.wishes.show_stone = "yes"
+	require(not Garden.valid(broken), "malformed wish visibility is rejected at the save boundary")
+
+func _check_v04_import() -> void:
+	var previous = _wish_seed()
+	previous.act("garden_guest_invite", {}, 30)
+	Garden.advance(previous.data, 34)
+	previous.data.garden.guest.leafnote = true
+	previous.data.version = 4
+	previous.data.garden.erase("wishes")
+	for record in previous.data.garden.records:
+		for key in ["leaf", "stone"]:
+			record.before.erase(key)
+			record.after.erase(key)
+	var path = _fixture("v04-source")
+	previous.save_to(path)
+	var source = path.path_join("companion-1.json")
+	var digest = FileAccess.get_sha256(source)
+	var imported = State.new()
+	require(imported.import_previous(path) and imported.data.version == 5 and imported.data.garden.guest.waiting and
+		imported.data.garden.guest.leafnote and not imported.data.garden.wishes.leaf,
+		"V0.4 import preserves a waiting resident and does not pretend old garden objects are new home collections")
+	require(not Garden.wish(imported.data).is_empty() and imported.save_to(_fixture("v05-copy")) and
+		FileAccess.get_sha256(source) == digest, "real V0.4 ledger entries can support wishes without writing into their source")
+
+func _check_wish_ui() -> void:
+	var scene = load("res://main.tscn").instantiate()
+	scene.manual_time = 9000
+	root.add_child(scene)
+	await process_frame
+	scene.game = _wish_seed()
+	scene._refresh()
+	require(scene.ui.wish_panel.visible and "种牌" in scene.ui.wish_evidence.text,
+		"normal home shows a concrete wish and its existing supporting events")
+	if DisplayServer.get_name() != "headless":
+		await _capture("桌面-灵伴的小念头.png")
+	var folder: String = scene.save_folder
+	var blocked = folder.path_join("write-blocker")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var blocker = FileAccess.open(blocked, FileAccess.WRITE)
+	require(blocker != null, "isolated failure fixture can be written before testing save rollback")
+	if blocker == null:
+		scene.queue_free()
+		await process_frame
+		return
+	blocker.store_string("qa write blocker")
+	blocker.close()
+	scene.save_folder = blocked
+	scene.ui.wish_alone.pressed.emit()
+	require(scene.game.data.garden.plan.is_empty() and scene.ui.wish_panel.visible,
+		"failed acceptance save rolls back the plan and keeps the wish available")
+	scene.save_folder = folder
+	if DisplayServer.get_name() != "headless":
+		for width in [390, 360]:
+			root.size = Vector2i(width, 844)
+			await process_frame
+			scene.ui.scroll.ensure_control_visible(scene.ui.wish_later)
+			await _capture("窄屏-%d-小念头选择.png" % width)
+			var rect: Rect2 = scene.ui.wish_later.get_global_rect()
+			require(rect.end.x <= width and rect.end.y <= scene.ui.scroll.get_global_rect().end.y,
+				"wish text and last choice can be reached in width %d" % width)
+		scene.ui.scroll.ensure_control_visible(scene.ui.wish_alone)
+		await process_frame
+		var point: Vector2 = scene.ui.wish_alone.get_global_rect().get_center()
+		for pressed in [true, false]:
+			var touch = InputEventScreenTouch.new()
+			touch.position = point
+			touch.pressed = pressed
+			Input.parse_input_event(touch)
+			Input.flush_buffered_events()
+			await process_frame
+	else:
+		scene.ui.wish_alone.pressed.emit()
+	require(scene.game.data.garden.plan.action == "collectleaf" and scene.view == "home" and not scene.game.data.garden.allowed,
+		"normal one-off choice starts only this wish and lets the player stay home")
+	scene.manual_time = 9004
+	scene.save_folder = blocked
+	require(not scene._advance(9004) and not scene.game.data.garden.wishes.leaf and not scene.game.data.garden.plan.is_empty(),
+		"collection completion rolls back cleanly when the actual save fails")
+	scene.save_folder = folder
+	require(scene._advance(9004) and scene.game.data.garden.wishes.leaf, "retry completes the pending wish once")
+	scene.ui.recall.pressed.emit()
+	require("落叶" in scene.ui.speech.text and "我在" in scene.ui.speech.text, "home recall names the real collection and solo perspective")
+	if DisplayServer.get_name() != "headless":
+		root.size = Vector2i(1280, 800)
+		await _capture("桌面-窗边落叶.png")
+		require(scene.world.drew_collection.leaf, "the home scene draws the completed leaf collection")
+	scene.ui.display_leaf.pressed.emit()
+	if DisplayServer.get_name() != "headless":
+		await process_frame
+		await process_frame
+		require(not scene.world.drew_collection.leaf, "putting the leaf away removes the visible object")
+	scene.ui.display_leaf.pressed.emit()
+	var restored = State.new()
+	require(restored.load_from(folder) and restored.data.garden.wishes.leaf and restored.data.garden.wishes.show_leaf,
+		"the normal collection and its display choice reload correctly")
+	scene.game.act("garden_observe", {"plot": "tidy"}, 9010)
+	Garden.advance(scene.game.data, 9014)
+	scene.game.act("garden_delegate", {}, 9015)
+	Garden.advance(scene.game.data, 9019)
+	scene.manual_time = 9020
+	scene._refresh()
+	scene.ui.wish_together.pressed.emit()
+	require(scene.view == "garden" and scene.game.data.garden.plan.mode == "together",
+		"accepting the shared wish takes the normal UI into the garden")
+	scene.manual_time = 9024
+	scene._advance(9024)
+	scene.ui.back_home.pressed.emit()
+	if DisplayServer.get_name() != "headless":
+		await _capture("桌面-窗边两件收藏.png")
+		require(scene.world.drew_collection.leaf and scene.world.drew_collection.stone, "two actual collections have distinct visible home objects")
+	require(not scene.ui.wish_panel.visible and "我们在小径" in scene.game.local_reply("刚才发生了什么").reply,
+		"completed finite wishes stop prompting and remember whether the player joined")
+	scene.queue_free()
+	await process_frame
+
 func _fits_width(scene: Node, width: int) -> bool:
 	for item in [scene.world, scene.ui.chat, scene.ui.send, scene.ui.observe, scene.ui.spot_tidy]:
 		var rect: Rect2 = item.get_global_rect()
@@ -709,6 +912,7 @@ func _fits_width(scene: Node, width: int) -> bool:
 func _capture(filename: String) -> void:
 	await process_frame
 	await process_frame
+	await create_timer(0.28).timeout
 	await RenderingServer.frame_post_draw
 	var image = root.get_texture().get_image()
 	require(image.save_png(ProjectSettings.globalize_path("res://qa/" + filename)) == OK, "rendered " + filename)

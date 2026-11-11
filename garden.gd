@@ -11,12 +11,59 @@ const INTENT = {"wild": "给野花留一角", "tidy": "希望小径好走"}
 const MODE = {"together": "一起观察", "delegated": "这次由灵伴决定", "self": "灵伴自行发起"}
 const ACTION = {"observe": "停下来观察", "seed": "留下种牌", "sprout": "照看新芽", "tidy": "归拢踏石",
 	"water": "一起给新芽浇水", "bloom": "照看花苞", "press": "留下一页花笺",
-	"meet": "迎接小灰", "leafnote": "和小灰做叶签", "stoneart": "和小灰摆石子画", "goodbye": "和小灰告别"}
+	"meet": "迎接小灰", "leafnote": "和小灰做叶签", "stoneart": "和小灰摆石子画", "goodbye": "和小灰告别",
+	"collectleaf": "找一片落叶", "collectstone": "挑一颗小石"}
 const GUEST_ACTIONS = ["meet", "leafnote", "stoneart", "goodbye"]
+const COLLECT = {"collectleaf": "leaf", "collectstone": "stone"}
 
 static func fresh() -> Dictionary:
 	return {"wild": 0, "tidy": false, "round": 0, "intent": {}, "shared": {}, "allowed": false,
-		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0, "guest": fresh_guest()}
+		"next_at": 0.0, "plan": {}, "records": [], "next_id": 1, "seen": 0, "guest": fresh_guest(), "wishes": fresh_wishes()}
+
+static func fresh_wishes() -> Dictionary:
+	return {"leaf": false, "stone": false, "show_leaf": true, "show_stone": true, "later_after": 0}
+
+static func wish(data: Dictionary) -> Dictionary:
+	var g: Dictionary = data.garden
+	var candidates = {}
+	for plot in ["wild", "tidy"]:
+		var item = "leaf" if plot == "wild" else "stone"
+		if g.wishes[item]:
+			continue
+		var actions = {}
+		var evidence = []
+		var shared = false
+		for record in g.records:
+			if record.plot != plot or record.action in GUEST_ACTIONS and record.action not in ["leafnote", "stoneart"] or record.action in COLLECT:
+				continue
+			actions[record.action] = true
+			evidence.append(record)
+			shared = shared or record.mode == "together"
+		if actions.size() < 2 or not shared or evidence.is_empty():
+			continue
+		var recent: Dictionary = evidence.back()
+		if int(recent.id) <= int(g.wishes.later_after):
+			continue
+		var first: Dictionary = evidence.front()
+		for record in evidence:
+			if record.action != recent.action:
+				first = record
+				break
+		var reason = "在%s%s，也%s。我想%s，留在窗边想起这段日子。" % [PLOT[plot], ACTION[first.action], ACTION[recent.action], "找一片落叶" if item == "leaf" else "挑一颗小石"]
+		candidates[plot] = {"action": "collectleaf" if item == "leaf" else "collectstone", "plot": plot,
+			"source": int(recent.id), "reason": reason, "basis": "experience", "origin": "wish",
+			"evidence": [{"id": first.id, "text": result_text(first)}, {"id": recent.id, "text": result_text(recent)}]}
+	if candidates.is_empty():
+		return {}
+	var preferred = str(g.intent.get("key", ""))
+	if candidates.has(preferred):
+		return candidates[preferred]
+	preferred = "wild" if int(data.nature) > int(data.craft) else ("tidy" if int(data.craft) > int(data.nature) else "")
+	if candidates.has(preferred):
+		return candidates[preferred]
+	if candidates.size() == 2:
+		return candidates.wild if int(candidates.wild.source) > int(candidates.tidy.source) else candidates.tidy
+	return candidates.values()[0]
 
 static func fresh_guest() -> Dictionary:
 	return {"visits": 0, "leafnote": false, "stoneart": false, "waiting": false, "leave_at": 0.0, "next_at": 0.0, "plot": "wild"}
@@ -69,6 +116,28 @@ static func act(data: Dictionary, kind: String, args: Dictionary, now: float) ->
 	if kind in ["garden_observe", "garden_delegate", "garden_water", "garden_press"] and guest_here(g, now):
 		return _result(false, "小灰还在花园。先和它做点什么，或说声下次见吧。")
 	match kind:
+		"garden_wish", "garden_wish_later":
+			var proposal = wish(data)
+			if proposal.is_empty() or int(args.get("source", -1)) != int(proposal.source) or str(args.get("action", "")) != proposal.action:
+				return _result(false, "刚才的念头已经有了变化，看看现在想做什么吧。")
+			if not g.plan.is_empty() or not data.trip.is_empty() or guest_here(g, now):
+				return _result(false, "等眼前的事做完，再说这个小念头吧。")
+			if kind == "garden_wish_later":
+				g.wishes.later_after = int(g.next_id) - 1
+				return _result(true, "好呀，今天先不去。有了新的经历，再和你说。")
+			var mode = str(args.get("mode", ""))
+			if mode not in ["together", "delegated"]:
+				return _result(false, "可以陪我去，也可以只同意我这一次自己去。")
+			_begin(g, proposal, mode, now)
+			return _result(true, plan_text(g.plan))
+		"garden_display":
+			var item = str(args.get("item", ""))
+			if item not in ["leaf", "stone"] or not g.wishes[item]:
+				return _result(false, "这件小收藏还没有带回来。")
+			if not args.get("visible") is bool:
+				return _result(false, "先选摆出来，还是收好吧。")
+			g.wishes["show_" + item] = args.visible
+			return _result(true, "摆在窗边啦。" if args.visible else "已经收好了，那段经历还在手记里。")
 		"garden_guest_invite":
 			if g.shared.is_empty():
 				return _result(false, "先和灵伴一起看看花园，再邀请邻居吧。")
@@ -233,6 +302,8 @@ static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 			g.guest.waiting = true
 		"leafnote", "stoneart":
 			g.guest[record.action] = true
+		"collectleaf", "collectstone":
+			g.wishes[COLLECT[record.action]] = true
 	if record.action in ["leafnote", "stoneart", "goodbye"]:
 		g.guest.leave_at = float(record.due) + ACTION_TIME
 		g.guest.next_at = float(g.guest.leave_at) + INTERVAL
@@ -257,15 +328,25 @@ static func _finish(data: Dictionary, g: Dictionary, catch_up: bool) -> void:
 		data.visits = mini(int(data.visits) + 1, 9999)
 
 static func _snapshot(g: Dictionary) -> Dictionary:
-	return {"wild": g.wild, "tidy": g.tidy, "round": g.round, "leafnote": g.guest.leafnote, "stoneart": g.guest.stoneart}
+	return {"wild": g.wild, "tidy": g.tidy, "round": g.round, "leafnote": g.guest.leafnote, "stoneart": g.guest.stoneart,
+		"leaf": g.wishes.leaf, "stone": g.wishes.stone}
+
+static func mode_text(record: Dictionary) -> String:
+	if record.action in COLLECT:
+		return "陪灵伴实现小念头" if record.mode == "together" else "只同意这一次自己去"
+	return MODE[record.mode]
 
 static func plan_text(plan: Dictionary) -> String:
+	if plan.action in COLLECT:
+		return "%s · 去%s%s。" % [mode_text(plan), PLOT[plan.plot], ACTION[plan.action]]
 	if plan.action in GUEST_ACTIONS:
 		return "%s · %s。" % [ACTION[plan.action], PLOT[plan.plot]]
 	return "%s · 正去%s%s。" % [MODE[plan.mode], PLOT[plan.plot], ACTION[plan.action]]
 
 static func result_text(record: Dictionary) -> String:
 	match record.action:
+		"collectleaf": return ("我们" if record.mode == "together" else "我") + "在野花角找了一片落叶，带回小屋窗边。"
+		"collectstone": return ("我们" if record.mode == "together" else "我") + "在小径旁挑了一颗小石，带回小屋窗边。"
 		"meet": return "小灰来到花园，在%s旁和我们打了招呼。" % PLOT[record.plot]
 		"leafnote": return "我们和小灰用落叶做了一枚叶签，挂在野花角旁。" if not record.before.get("leafnote", false) else "我们和小灰又看了一遍野花角的叶签。"
 		"stoneart": return "我们和小灰在小径旁摆出了一幅石子画。" if not record.before.get("stoneart", false) else "我们和小灰又看了一遍小径旁的石子画。"
@@ -278,7 +359,7 @@ static func result_text(record: Dictionary) -> String:
 		"press": return "小屋里多了一页花笺，种牌旁又留出了一角。"
 	return "在%s一起看了一会儿。" % PLOT[record.plot] if record.mode == "together" else "在%s停下来观察了一会儿。" % PLOT[record.plot]
 
-static func valid(g: Variant, schema: int = 4) -> bool:
+static func valid(g: Variant, schema: int = 5) -> bool:
 	if not g is Dictionary or not _plots_valid(g):
 		return false
 	if schema == 2 and g.wild > 2:
@@ -298,6 +379,15 @@ static func valid(g: Variant, schema: int = 4) -> bool:
 				return false
 		if not PLOT.has(g.guest.get("plot")) or (g.guest.waiting and (not g.get("plan") is Dictionary or not g.plan.is_empty())):
 			return false
+	if schema >= 5:
+		if not g.get("wishes") is Dictionary:
+			return false
+		for key in ["leaf", "stone", "show_leaf", "show_stone"]:
+			if not g.wishes.get(key) is bool:
+				return false
+		for key in ["later_after"]:
+			if not _number(g.wishes.get(key)) or float(g.wishes[key]) != floorf(float(g.wishes[key])):
+				return false
 	if not g.get("allowed") is bool or not _number(g.get("next_at")) or not _number(g.get("next_id")) or not _number(g.get("seen")):
 		return false
 	if g.next_id < 1 or g.seen >= g.next_id or not g.get("records") is Array or g.records.size() > MAX_RECORDS:
@@ -319,6 +409,11 @@ static func valid(g: Variant, schema: int = 4) -> bool:
 	return true
 
 static func _plots_valid(g: Variant) -> bool:
+	if not g is Dictionary:
+		return false
+	for key in ["leaf", "stone", "leafnote", "stoneart"]:
+		if g.has(key) and not g[key] is bool:
+			return false
 	return g is Dictionary and _number(g.get("wild")) and g.wild <= 4 and floorf(g.wild) == g.wild and g.get("tidy") is bool and (not g.has("round") or (_number(g.round) and floorf(float(g.round)) == float(g.round)))
 
 static func _action_valid(record: Dictionary) -> bool:

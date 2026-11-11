@@ -158,7 +158,7 @@ func _build() -> void:
 	var brand = _line(header, "灵伴", 31, INK, true)
 	brand.autowrap_mode = TextServer.AUTOWRAP_OFF
 	brand.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	ui.edition = _line(header, "叶间绘本    /    试玩 0.4", 14, MUTED)
+	ui.edition = _line(header, "叶间绘本    /    试玩 0.5", 14, MUTED)
 	ui.edition.autowrap_mode = TextServer.AUTOWRAP_OFF
 	ui.edition.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	var space = Control.new()
@@ -248,12 +248,27 @@ func _build_create(panel: VBoxContainer) -> void:
 	ui.colors = colors
 	_button(panel, "开始相处", _create, "create")
 	name_field.text_submitted.connect(func(_value): _create())
-	_button(panel, "带入 0.1—0.3 存档…", _choose_legacy, "legacy")
+	_button(panel, "带入 0.1—0.4 存档…", _choose_legacy, "legacy")
 
 func _build_home(panel: VBoxContainer) -> void:
 	ui.home_panel = panel
 	_button(panel, "去第一座花园", func(): _page("garden"), "open_garden")
 	ui.home_guest = _line(panel, "", 15, MUTED)
+	var note = PanelContainer.new()
+	note.add_theme_stylebox_override("panel", _box(Color("f2e5c4"), LINE, 2, 10))
+	panel.add_child(note)
+	ui.wish_panel = note
+	var wishes = _column(note, 6)
+	_line(wishes, "灵伴的小念头", 20, INK, true)
+	ui.wish_text = _line(wishes, "", 15)
+	ui.wish_evidence = _line(wishes, "", 13, MUTED)
+	_button(wishes, "我陪你去", func(): _wish_decision("together"), "wish_together")
+	_button(wishes, "只同意这一次自己去", func(): _wish_decision("delegated"), "wish_alone")
+	_button(wishes, "下次再说", func(): _wish_decision("later"), "wish_later")
+	ui.collection_text = _line(panel, "", 14, MUTED)
+	var collection_buttons = _row(panel)
+	_button(collection_buttons, "", func(): _toggle_collection("leaf"), "display_leaf")
+	_button(collection_buttons, "", func(): _toggle_collection("stone"), "display_stone")
 	var care = _row(panel)
 	_button(care, "摸摸头", _touch_companion, "pet")
 	_button(care, "喂果冻", func(): _act("feed", {"food": "果冻"}), "feed")
@@ -378,6 +393,18 @@ func _greet_guest() -> void:
 	else:
 		_say("小灰（系统居民）正在路上，等它停下来吧。")
 
+func _wish_decision(mode: String) -> void:
+	var proposal = Garden.wish(game.data)
+	if proposal.is_empty():
+		_refresh()
+		return
+	var args = {"source": proposal.source, "action": proposal.action, "mode": mode}
+	if _act("garden_wish_later" if mode == "later" else "garden_wish", args) and mode == "together":
+		_page("garden")
+
+func _toggle_collection(item: String) -> void:
+	_act("garden_display", {"item": item, "visible": not game.data.garden.wishes["show_" + item]})
+
 func _touch_companion() -> void:
 	if not game.data.created:
 		return
@@ -484,6 +511,7 @@ func _process(delta: float) -> void:
 		if view == "garden" and game.data.created:
 			ui.action_status.text = _activity()
 		_refresh_guest()
+		_refresh_wish()
 
 func _activity() -> String:
 	var g: Dictionary = game.data.garden
@@ -554,7 +582,25 @@ func _refresh() -> void:
 		_fill_journal()
 	world.now_override = manual_time
 	world.show_world(d, "garden" if garden_view else "home", selected if garden_view else "")
-	ui.footer.text = "叶间绘本 0.4   ·   进度已留在本机"
+	_refresh_wish()
+	ui.footer.text = "叶间绘本 0.5   ·   进度已留在本机"
+
+func _refresh_wish() -> void:
+	var g: Dictionary = game.data.garden
+	var proposal = Garden.wish(game.data)
+	var busy = not g.plan.is_empty() or not game.data.trip.is_empty() or Garden.guest_here(g, _now()) or watering_active or mini_active
+	ui.wish_panel.visible = not proposal.is_empty() and not busy
+	if not proposal.is_empty():
+		ui.wish_text.text = proposal.reason
+		var evidence = PackedStringArray()
+		for record in proposal.evidence:
+			evidence.append("· " + str(record.text))
+		ui.wish_evidence.text = "想起这些已发生的事：\n" + "\n".join(evidence)
+	ui.collection_text.visible = g.wishes.leaf or g.wishes.stone
+	ui.collection_text.text = "窗边收藏 · " + ("落叶与小石，来自我们留下的日子。" if g.wishes.leaf and g.wishes.stone else ("一片落叶，带着花角的记忆。" if g.wishes.leaf else "一颗小石，带着小径的记忆。"))
+	for item in ["leaf", "stone"]:
+		ui["display_" + item].visible = g.wishes[item]
+		ui["display_" + item].text = ("收起" if g.wishes["show_" + item] else "摆出") + ("落叶" if item == "leaf" else "小石")
 
 func _refresh_guest() -> void:
 	var g: Dictionary = game.data.garden
@@ -610,7 +656,7 @@ func _fill_journal() -> void:
 		var record: Dictionary = g.records[i]
 		_rule(ui.journal)
 		_line(ui.journal, Garden.result_text(record), 18, INK, true)
-		_line(ui.journal, "%s · %s%s" % [Garden.MODE[record.mode], Garden.PLOT[record.plot], " · 按离线时段推演" if record.offline else ""], 14, MUTED)
+		_line(ui.journal, "%s · %s%s" % [Garden.mode_text(record), Garden.PLOT[record.plot], " · 按离线时段推演" if record.offline else ""], 14, MUTED)
 		_line(ui.journal, str(record.reason), 15, MUTED)
 	if not data.events.is_empty():
 		_rule(ui.journal)
@@ -889,7 +935,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 0.1—0.3 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1—0.4 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -905,7 +951,7 @@ func _choose_legacy() -> void:
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
 	if not game.import_previous(folder):
-		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.3 的「灵伴存档」。")
+		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.4 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before
