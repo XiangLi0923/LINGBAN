@@ -78,6 +78,8 @@ static func act(data: Dictionary, kind: String, args: Dictionary) -> Dictionary:
 	if square.id.is_empty():
 		square.id = Crypto.new().generate_random_bytes(12).hex_encode()
 	var topic = "machines" if data.craft > data.nature else "nature" if data.nature > 0 else "stars"
+	if kind == "square_resident":
+		topic = {"leaf":"nature","gear":"machines","glass":"stars"}[data.echo.core if data.echo.core != "" else data.echo.interest]
 	var mode = str(args.get("mode", "player"))
 	var theme_piece = {"nature": "leaf", "stars": "glass", "machines": "gear"}
 	var piece = theme_piece[topic] if mode == "companion" else str(args.get("piece", "leaf"))
@@ -100,7 +102,7 @@ static func act(data: Dictionary, kind: String, args: Dictionary) -> Dictionary:
 			for lamp in square.lamps:
 				if lamp.source == "resident":
 					return {"ok": false, "text": "和小灰的灯已经挂在广场了。"}
-			_append(square, card, {"from": {"name": "小灰"}, "piece": "glass"}, "resident", {})
+			_append(square, card, {"from": {"name": "小灰"}, "piece": "gear" if piece == "glass" else "glass"}, "resident", {})
 		"square_accept":
 			var incoming = decode(str(args.get("code", "")))
 			if incoming.is_empty() or incoming.from.id == square.id:

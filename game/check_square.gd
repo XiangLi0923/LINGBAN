@@ -20,6 +20,8 @@ func _run() -> void:
 	host.act("create", {"name": "测试阿团"})
 	guest.act("create", {"name": "测试晚星"})
 	var folder = ProjectSettings.globalize_path("res://qa/square-%d" % Time.get_ticks_usec())
+	host.data.version = 6
+	host.data.erase("echo")
 	host.data.erase("square")
 	check(host.save_to(folder), "create isolated legacy V0.6 save")
 	host = State.new()

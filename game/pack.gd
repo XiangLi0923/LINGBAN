@@ -1,9 +1,9 @@
 extends SceneTree
 
 func _initialize() -> void:
-	var output = ProjectSettings.globalize_path("res://../builds/lingban-test-0.7.1")
+	var output = ProjectSettings.globalize_path("res://../builds/lingban-echo")
 	if "--staging" in OS.get_cmdline_user_args():
-		output = ProjectSettings.globalize_path("res://qa/staging-v071")
+		output = ProjectSettings.globalize_path("res://qa/staging-echo")
 	if FileAccess.file_exists(output.path_join("Lingban.pck")):
 		push_error("Package already exists. Choose a clean build directory.")
 		quit(1)
@@ -24,7 +24,7 @@ func _initialize() -> void:
 	if error == OK:
 		error = packer.add_file("project.binary", binary_settings)
 	for filename in ["main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
-			"sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
+			"echo.gd", "dusk.gd", "chimes.gd", "journey.gd", "sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
 			"art/square.webp", "art/sprites.png"]:
 		if error == OK:
 			error = packer.add_file(filename, ProjectSettings.globalize_path("res://" + filename))

@@ -1,6 +1,7 @@
 extends RefCounted
 ## All durable game outcomes live here. Dialogue has no authority to change rewards.
 
+const Echo = preload("res://echo.gd")
 const TRIP_SECONDS = 30.0
 const MAX_OFFLINE_EVENTS = 3
 const MAX_OFFLINE_SECONDS = 86400.0
@@ -14,7 +15,7 @@ var storage_prefix = "companion"
 var loaded_version = 0
 
 func fresh() -> Dictionary:
-	return {"version": 6, "created": false, "name": "小蓝", "color": "#8ac9db",
+	return {"version": 7, "echo": Echo.fresh(), "created": false, "name": "小蓝", "color": "#8ac9db",
 		"care": 0, "games": 0, "visits": 0, "nature": 0, "craft": 0,
 		"style": "brief", "form": "base", "previous_form": "base", "evolved": false,
 		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1, "garden": Garden.fresh(), "square": Square.fresh()}
@@ -24,8 +25,14 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 		now = Time.get_unix_time_from_system()
 	if kind != "create" and not data.created:
 		return {"ok": false, "text": "先给灵伴一个名字吧。"}
+	if kind.begins_with("echo_"):
+		return Echo.act(data,kind,args,now)
 	if kind.begins_with("square_"):
-		return Square.act(data, kind, args)
+		var result = Square.act(data, kind, args)
+		if result.ok and kind in ["square_resident","square_accept","square_home"]:
+			var lamp = data.square.lamps.back()
+			Echo.note(data.echo, ("挂回窗边" if kind == "square_home" else "广场点灯") + " · " + "与".join(lamp.names) + " ｜ " + Square.PIECES[lamp.pieces[0]] + " × " + Square.PIECES[lamp.pieces[1]])
+		return result
 	if kind.begins_with("garden_"):
 		return Garden.act(data, kind, args, now)
 	if kind in ["pet", "feed", "game", "depart"] and Garden.guest_here(data.garden, now):
@@ -40,11 +47,20 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 			data.name = pet_name
 			data.color = Color.from_string(str(args.get("color", "#8ac9db")), Color.SKY_BLUE).to_html()
 			data.created = true
+			if args.get("interest") in Echo.ROUTES:
+				data.echo.interest = args.interest
+			data.style = "detail" if args.get("detail",false) else "brief"
+			Echo.note(data.echo,"相遇 · 你叫我%s。窗边从今天起有了两个位置。" % pet_name)
 		"pet", "feed":
 			if not data.trip.is_empty():
 				return {"ok": false, "text": "等我回到家，再一起玩吧。"}
+			if data.care == 0:
+				Echo.note(data.echo,"初次相处 · " + ("你摸了摸我的头。" if kind == "pet" else "你分给我第一口点心。"))
 			data.care = mini(int(data.care) + 1, 9999)
 		"game":
+			if data.echo.first < 0:
+				data.echo.first = clampi(int(args.get("hits",0)),0,5)
+				Echo.note(data.echo,"第一颗微光 · 追了五次，接住 %d 颗。窗边留下了这一晚的光。" % data.echo.first)
 			data.games = mini(int(data.games) + 1, 9999)
 		"remember":
 			var key = str(args.get("key", ""))
@@ -225,13 +241,16 @@ func save_to(folder: String) -> bool:
 	var payload = JSON.stringify(data)
 	var envelope = {"sequence": next_sequence, "payload": payload, "sha256": payload.sha256_text()}
 	var path = folder.path_join("%s-%d.json" % [storage_prefix, next_sequence % 2])
-	var file = FileAccess.open(path, FileAccess.WRITE)
+	var pending = path + ".writing"
+	var file = FileAccess.open(pending, FileAccess.WRITE)
 	if file == null:
 		return false
 	file.store_string(JSON.stringify(envelope))
 	file.flush()
 	var success = file.get_error() == OK
 	file.close()
+	if success:
+		success = DirAccess.rename_absolute(pending,path) == OK
 	if success:
 		sequence = next_sequence
 	return success
@@ -279,7 +298,10 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 		data.garden.wishes = Garden.fresh_wishes()
 	if loaded_version < 6:
 		Garden.migrate_album(data.garden)
-	data.version = 6
+	if loaded_version < 7:
+		data.echo = Echo.fresh()
+		data.echo.interest = "gear" if data.craft > data.nature else ("leaf" if data.nature > 0 else "glass")
+	data.version = 7
 	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"
 	return true
@@ -297,7 +319,7 @@ func import_previous(folder: String) -> bool:
 	if data.created:
 		return false
 	var previous = get_script().new()
-	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3, 4, 5, 6] or not previous.data.created:
+	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3, 4, 5, 6, 7] or not previous.data.created:
 		return false
 	data = previous.data
 	return true
@@ -338,7 +360,7 @@ func _valid(value: Variant) -> bool:
 		return false
 	var defaults = fresh()
 	for key in defaults:
-		if key in ["garden", "square"]:
+		if key in ["garden", "square", "echo"]:
 			continue
 		if not value.has(key):
 			return false
@@ -349,9 +371,11 @@ func _valid(value: Variant) -> bool:
 				return false
 		elif expected != actual:
 			return false
-	if int(value.version) not in [1, 2, 3, 4, 5, 6] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
+	if int(value.version) not in [1, 2, 3, 4, 5, 6, 7] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
 		return false
 	if int(value.version) >= 2 and not Garden.valid(value.get("garden"), int(value.version)):
+		return false
+	if int(value.version) >= 7 and not Echo.valid(value.get("echo")):
 		return false
 	if value.has("square") and not Square.valid(value.square):
 		return false

@@ -1,0 +1,121 @@
+extends RefCounted
+## One light is sent to observe the island. The companion stays with the player.
+const ROUTES = ["leaf", "glass", "gear"]
+const PLACE = {"leaf":"叶背小径", "glass":"镜水湾", "gear":"风铃桥"}
+const FOUND = {"leaf":"叶背的露珠都朝着同一边。让灯芯也长出一点绿吧。", "glass":"水里有两颗星，抬头却只有一颗。另一颗，是我们的窗。", "gear":"风每过一道桥缝，就敲一下铜铃。我记下了最轻的那一声。"}
+const SECONDS = 45
+const LIMIT = 32
+
+static func fresh() -> Dictionary:
+	return {"interest":"glass", "phase":"ready", "route":"", "core":"", "why":"", "due":0.0, "remaining":0.0, "log":[], "first":-1, "met":false, "seen":true}
+
+static func valid(e: Variant) -> bool:
+	if not e is Dictionary or e.get("interest") not in ROUTES or e.get("phase") not in ["ready","flying","paused","declined","returned"]:
+		return false
+	for k in ["route","core"]:
+		if e.get(k) != "" and e.get(k) not in ROUTES:
+			return false
+	for k in ["due","remaining","first"]:
+		if typeof(e.get(k)) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(e[k]):
+			return false
+	if not e.get("why") is String or not e.get("seen") is bool or not e.get("met") is bool or not e.get("log") is Array or e.log.size() > LIMIT:
+		return false
+	for row in e.log:
+		if not row is String or row.length() > 512:
+			return false
+	if e.first < -1 or e.first > 5 or e.first != floorf(e.first) or e.remaining < 0 or e.remaining > SECONDS or e.due < 0:
+		return false
+	if e.phase in ["flying","paused","returned"] and (e.route == "" or e.why.is_empty()):
+		return false
+	return (e.phase == "flying") == (e.due > 0) and (e.phase == "paused") == (e.remaining > 0) and (e.phase != "returned" or e.core == e.route)
+
+static func note(e: Dictionary, line: String) -> void:
+	e.log.push_front(line)
+	if e.log.size() > LIMIT:
+		e.log.pop_back()
+
+static func propose(d: Dictionary) -> Dictionary:
+	var pick = d.echo.interest
+	var text = "你选了%s，我也想去那里看看。" % PLACE[pick]
+	if int(d.garden.wild) >= 3 or d.garden.round > 0:
+		pick = "leaf"
+		text = "一起浇过水后，我想看看叶背藏的光。"
+	elif d.games > 0:
+		pick = "glass"
+		text = "玩过追光，我想看看落在水里的那几颗。"
+	if pick != d.echo.interest:
+		text = "你偏爱%s，我却想去%s。" % [PLACE[d.echo.interest], PLACE[pick]] + text
+	return {"route":pick,"why":text}
+
+static func ready(e: Dictionary, now: float) -> bool:
+	return e.phase == "flying" and now >= e.due
+
+static func act(d: Dictionary, kind: String, args: Dictionary, now: float) -> Dictionary:
+	var e: Dictionary = d.echo
+	var busy = e.phase in ["flying","paused"]
+	var msg = ""
+	var pick = args.get("route","")
+	var bad = {"ok":false,"text":"这一步已经变了，看看灯芯现在在哪里吧。"}
+	if ready(e,now) and kind != "echo_return":
+		return bad
+	match kind:
+		"echo_go":
+			if busy or pick not in ROUTES:
+				return bad
+			var wish = propose(d)
+			e.route = pick
+			e.why = wish.why if pick == wish.route else "你改选了%s，我按你的选择去看。" % PLACE[pick]
+			e.phase = "flying"
+			e.due = now + SECONDS
+			msg = "单次授权 · %s ｜ %s" % [PLACE[pick],e.why]
+		"echo_pause":
+			if e.phase != "flying":
+				return bad
+			e.remaining = clampf(e.due - now,0.01,SECONDS)
+			e.due = 0
+			e.phase = "paused"
+			msg = "暂停在%s。等你说继续，光才会再走。" % PLACE[e.route]
+		"echo_resume":
+			if e.phase != "paused":
+				return bad
+			e.due = now + e.remaining
+			e.remaining = 0
+			e.phase = "flying"
+			msg = "继续原来那一次观察 · " + PLACE[e.route]
+		"echo_cancel":
+			if not busy:
+				return bad
+			e.phase = "declined"
+			e.due = 0
+			e.remaining = 0
+			msg = "已撤销 · %s。这次没有取回灯芯。" % PLACE[e.route]
+		"echo_decline":
+			if busy:
+				return bad
+			e.phase = "declined"
+			msg = "今天留在家。我们照样能和小灰做灯。"
+		"echo_return":
+			if not ready(e,now):
+				return bad
+			e.core = e.route
+			e.phase = "returned"
+			e.due = 0
+			e.seen = false
+			msg = "%s · %s ｜ %s ｜ 只观察一次，授权已用完。%s" % ["重开后推演" if args.get("opening",false) else "微光归来",PLACE[e.core],e.why,FOUND[e.core]]
+		"echo_interest":
+			if pick not in ROUTES or busy:
+				return bad
+			e.interest = pick
+			msg = "你告诉我，喜欢的地方是%s。下次我会记得。" % PLACE[pick]
+		"echo_meet":
+			if e.met:
+				return bad
+			e.met = true
+			msg = "小灰（系统居民）说：你留一面给自己，我留一面给路。"
+		"echo_read":
+			e.seen = true
+			return {"ok":true,"text":"我把这一趟，夹在手记里了。"}
+		_:
+			return bad
+	note(e,msg)
+	return {"ok":true,"text":msg}
