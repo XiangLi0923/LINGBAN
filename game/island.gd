@@ -1,0 +1,570 @@
+extends Control
+const Echo = preload("res://echo.gd")
+const PAPER = Color("fff1cb")
+const INK = Color("482637")
+const GOLD = Color("ffcd73")
+const WOOD = Color("351c13fc")
+const TEAL = Color("166257")
+const POINTS = [Vector2(.37,.72),Vector2(.68,.24),Vector2(.22,.34)]
+const HINTS = ["找找看，谁在叶子底下打瞌睡？","哪一弯月亮，捞起来不会湿？","是谁在屋檐下唱歌？"]
+const GIFTS = ["我走得很轻，没吵醒小兔。","月亮缺的那一块，像不像我咬的？","我学会了风的声音。叮——"]
+var host
+var duet=preload("res://duet.gd").new()
+var mint
+var fur=0
+var palettes={}
+var gifts
+var atlas
+var body
+var title
+var entry = LineEdit.new()
+var room = "home"
+var panel = ""
+var choice = 1
+var t = 0.0
+var idle = 0.0
+var jump = 0.0
+var foot = Vector2(630,653)
+var goal = foot
+var pointer = Vector2.ZERO
+var zones = {}
+var lines = ""
+var life = 0.0
+var wet = []
+var sparks = []
+var round_id = -1
+var hits = 0
+var age = 0.0
+var star = Vector2.ZERO
+var carry = false
+var shown = false
+var last_stage = 0
+var back
+var d: Dictionary:
+	get: return host.game.data
+var e: Dictionary:
+	get: return d.echo
+
+func picture(key):
+	var im = Image.new()
+	if im.load_png_from_buffer(FileAccess.get_file_as_bytes("res://art/"+key+".png")) != OK:
+		push_error(key)
+	im.generate_mipmaps()
+	return ImageTexture.create_from_image(im)
+
+func setup(owner_node):
+	host = owner_node
+	mint = picture("mint")
+	gifts = picture("gifts")
+	atlas = picture("atlas")
+	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	body = host.ui.root.theme.default_font
+	title = host.title_font
+	size = Vector2(1280,800)
+	fit()
+	get_parent().resized.connect(fit)
+	add_child(entry)
+	entry.position = Vector2(470,457)
+	entry.size = Vector2(340,56)
+	entry.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	entry.max_length = 12
+	entry.add_theme_font_size_override("font_size",25)
+	entry.text = "小满"
+	entry.text_submitted.connect(func(_s): action("adopt"))
+	entry.hide()
+	back = host._button(host.ui.tab_home.get_parent(),"回浮岛",restore)
+	last_stage = d.garden.wild
+	if d.created:
+		speak("回来啦！今天想去哪儿？")
+	if host.game.load_notice != "": speak(host.game.load_notice)
+
+func fit():
+	var factor=minf(get_parent().size.x/size.x,get_parent().size.y/size.y)
+	scale = Vector2.ONE*factor
+	position=(get_parent().size-size*factor)*.5
+
+func restore():
+	host.ui.margin.hide()
+	show()
+	change("home")
+
+func speak(s):
+	lines = s
+	life = 4.5
+
+func perform(key,args={}):
+	if host._act(key,args): return true
+	speak(host.ui.speech.text)
+	return false
+
+func change(place):
+	room = place
+	panel = ""
+	foot = Vector2(618 if room=="home" else 470,652)
+	goal = foot
+	idle = 0
+	host.chimes.location = room
+	host.chimes.ring(440)
+	speak({"garden":"来，把三粒种子种在一起。" if d.garden.wild==0 else "去看看我们的花吧。","square":"是小灰！去跟它打个招呼吧。" if not e.met else "广场的灯，照得见我们的窗。","home":"到家啦。"}[room])
+
+func burst(p):
+	jump = .85
+	for i in 12:
+		sparks.append([p+Vector2.from_angle(i*TAU/12)*68,Vector2.from_angle(i*TAU/12)*randf_range(70,165),.86])
+
+func _process(delta):
+	if not visible: return
+	if panel=="duet": duet.update(delta,host.chimes)
+	if not host.world.still: t += delta
+	life -= delta
+	jump = maxf(0,jump-delta)
+	idle += delta
+	if d.created and not e.seen and e.phase=="returned" and not shown and panel in ["","travel"] and round_id<0 and not carry:
+		choice = Echo.ROUTES.find(e.core)
+		panel = "post"
+		shown = true
+		host.chimes.ring(987.77)
+	if e.phase=="flying": shown=false
+	if last_stage != d.garden.wild:
+		last_stage = d.garden.wild
+		wet.clear()
+		if room=="garden":
+			burst(Vector2(785,531))
+			speak(["","种牌立好了。","点点水珠，给小苗浇水吧！","花苞鼓起来了！","闻到了吗？花开了！"][int(last_stage)])
+	if round_id>=0:
+		age += delta
+		var speed = 1.95 - round_id*.14
+		star = Vector2([390,890,510,765,445][round_id]+sin(age*3.2+round_id)*60,92+536*age/speed)
+		if age>=speed:
+			if absf(star.x-foot.x)<91:
+				hits+=1
+				burst(star-Vector2(0,100))
+				host.chimes.ring(440*pow(2,hits/6.0))
+			round_id+=1
+			age=0
+			if round_id==5:
+				round_id=-1
+				if perform("game",{"hits":hits}): panel="score"
+	elif idle>9 and idle<10 and panel=="" and d.created and not host.world.still:
+		goal.x = (799 if room=="home" else 634) if foot.x<600 else 418
+		idle=11
+	foot = foot.move_toward(goal,delta*(950 if round_id>=0 else 382))
+	for s in sparks:
+		s[0]+=s[1]*delta
+		s[1].y+=130*delta
+		s[2]-=delta
+	while not sparks.is_empty() and sparks[0][2]<=0: sparks.pop_front()
+	queue_redraw()
+
+func _input(event):
+	if visible and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+		round_id=-1
+		carry=false
+		action("close")
+
+func _gui_input(event):
+	if not (event is InputEventMouseMotion or event is InputEventMouseButton): return
+	pointer=event.position
+	var key=""
+	for k in zones:
+		if zones[k].has_point(pointer): key=k
+	mouse_default_cursor_shape=CURSOR_POINTING_HAND if key!="" else CURSOR_ARROW
+	if round_id>=0 and pointer.y>80:
+		goal.x=clampf(pointer.x,232,1048)
+		goal.y=653
+	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		if not event.pressed:
+			if carry:
+				carry=false
+				if (pointer-foot+Vector2(0,104)).length()<132:
+					if perform("feed",{"food":"草莓果冻"}):
+						burst(pointer)
+						speak("酸酸甜甜！给你留了最上面的草莓。")
+				else: speak("把果冻拖到我嘴边吧。")
+			return
+		idle=0
+		if key!="": action(key)
+		elif panel=="post": speak("再靠近一点，仔细看画里。")
+		elif panel=="" and round_id<0 and d.created:
+			goal=Vector2(clampf(pointer.x,352 if room=="home" else 180,967 if room=="home" else 695),clampf(pointer.y,606,685))
+			life=0
+
+func action(key):
+	var route = Echo.ROUTES[choice]
+	match key:
+		"close":
+			round_id=-1
+			if panel=="post" and not e.seen and e.core==route and not perform("echo_read"): return
+			panel=""
+			entry.hide()
+			life=0
+		"old":
+			hide()
+			host.ui.margin.show()
+			host._page(room)
+		"import":
+			host._choose_legacy()
+			var picker=host.ui.root.get_child(-1)
+			picker.dir_selected.connect(func(_path): speak(host.ui.speech.text))
+		"sound": host._sound_toggle()
+		"motion": host._motion_toggle()
+		"pet":
+			goal=foot
+			if not d.created:
+				panel="name"
+				entry.show()
+				entry.grab_focus()
+				entry.select_all()
+			elif perform("pet"):
+				burst(foot-Vector2(0,154))
+				speak(["再揉一下，左边也要。","嘘，听见围巾里的铃铛了吗？","你手心好暖。","要不要去窗边放一颗微光？"][int(d.care)%4])
+		"adopt":
+			if perform("create",{"name":entry.text,"color":host.COLORS[fur],"interest":route}):
+				entry.hide()
+				panel=""
+				burst(foot-Vector2(0,124))
+				speak("我叫%s！拖一口果冻给我嘛。"%d.name)
+		"home","garden","square": change(key)
+		"food": carry=true
+		"play":
+			panel=""
+			round_id=0
+			age=0
+			hits=0
+			goal=Vector2(640,653)
+			life=0
+		"book": panel="book"
+		"duet":
+			panel="duet"
+			duet.start()
+		"song":
+			burst(Vector2(977,351))
+			for i in e.secrets:
+				host.chimes.ring(duet.NOTES[Echo.ROUTES.find(i)])
+				await get_tree().create_timer(.28).timeout
+		"travel":
+			choice=Echo.ROUTES.find(e.route if e.phase in ["paused","flying"] else Echo.propose(d).route)
+			panel="travel"
+		"go","resume","pause","cancel","decline":
+			if perform("echo_"+key,{"route":route}):
+				if key=="go": shown=false
+				panel=""
+				speak({"go":"微光出发啦！我们一起等它。","pause":"微光停下来等你了。","resume":"它又飞起来了！","cancel":"微光回来了，没带走任何东西。","decline":"那我们就留在家里吧。"}[key])
+		"prefer":
+			if perform("echo_interest",{"route":route}): speak("记住了，你喜欢"+Echo.PLACE[route]+"。")
+		"secret","pin":
+			if perform("echo_pin",{"route":route}):
+				if not e.seen and e.core==route: perform("echo_read")
+				change("home")
+				burst(Vector2(312,432))
+				speak("三个音都找到了，来窗边合奏吧！" if e.secrets.size()==3 else GIFTS[choice])
+		"plant":
+			if perform("garden_press" if d.garden.wild==4 else "garden_tend"):
+				goal=Vector2(553,652)
+				life=0
+		"friend":
+			if not e.met: perform("echo_meet")
+			if e.met: panel="friend"
+		"lamp":
+			if perform("square_resident",{"mode":"companion"}):
+				panel=""
+				burst(Vector2(800,475))
+				speak("一起点亮啦！带回去挂在窗边吧。")
+		"hang":
+			if perform("square_home"): change("home")
+		"letter": panel="letter"
+		"music","flower":
+			if perform("echo_letter",{"answer":"music" if key=="music" else "garden"}):
+				panel=""
+				speak("隔着雾，也认得我们家的窗了。")
+		_:
+			var i=int(key.right(1))
+			if key.begins_with("fur"): fur=i
+			if key.begins_with("note"):
+				duet.play(i,host.chimes)
+				if duet.score==3 and not e.get("song",false) and not perform("echo_song"): duet.message="保存失败，请检查存档目录。"
+			if key.begins_with("pick"): choice=i
+			if key.begins_with("card"):
+				choice=i
+				panel="post"
+			if key.begins_with("water") and i not in wet:
+				wet.append(i)
+				burst(pointer)
+				host.chimes.ring(550+i*110)
+				if wet.size()==3 and not perform("garden_water"): wet.clear()
+	queue_redraw()
+
+func box(r,bg,edge=Color.TRANSPARENT,radius=16):
+	var style=StyleBoxFlat.new()
+	style.bg_color=bg
+	style.set_corner_radius_all(radius)
+	style.set_border_width_all(2)
+	style.border_color=edge
+	style.shadow_size=5
+	style.shadow_offset=Vector2(0,3)
+	style.shadow_color=Color("200e1f45")
+	draw_style_box(style,r)
+
+func text(s,x,y,fs=20,c=PAPER,w=450,heading=false):
+	var f=title if heading else body
+	while fs>12 and f.get_string_size(s,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x>w: fs-=1
+	draw_string(f,Vector2(x-w*.5,y+fs*.35),s,HORIZONTAL_ALIGNMENT_CENTER,w,fs,c)
+
+func pill(key,s,x,y,w=134,bg=WOOD,c=PAPER,h=46):
+	var r=Rect2(x-w*.5,y-h*.5,w,h)
+	var hover=r.has_point(pointer) and key!=""
+	if key!="": zones[key]=r
+	box(r,bg.lightened(.13) if hover else bg,GOLD if hover else Color("dcac6c"),h/2)
+	text(s,x,y,19,c,w-17)
+
+func art(i,r):
+	var half=atlas.get_width()*.5
+	draw_texture_rect_region(atlas,r,Rect2(Vector2(i%2,i/2)*half+Vector2.ONE*3,Vector2.ONE*(half-6)))
+
+func icon(i,p,sz):
+	var points=[Vector2(735,789),Vector2(943,789),Vector2(1146,789),Vector2(735,1040),Vector2(943,1040),Vector2(1146,1040)]
+	draw_texture_rect_region(atlas,Rect2(p-Vector2.ONE*sz*.5,Vector2.ONE*sz),Rect2((points[i]-Vector2(100,100))*atlas.get_width()/1254.0,Vector2.ONE*200*atlas.get_width()/1254.0))
+
+func glow(p,r):
+	if r<1.15: return
+	for n in [3,2,1]: draw_circle(p,r*n,Color(1,.66,.19,.085))
+	draw_colored_polygon(PackedVector2Array([p+Vector2.UP*r,p+Vector2(.28,-.28)*r,p+Vector2.RIGHT*r,p+Vector2(.28,.28)*r,p+Vector2.DOWN*r,p+Vector2(-.28,.28)*r,p+Vector2.LEFT*r,p+Vector2(-.28,-.28)*r]),Color("fff2a5"))
+
+func gift(i,p,sz):
+	var top=0 if i<3 else 447
+	var height=438 if i<3 else 563
+	var rect=Rect2(i%3*512+3,top,506,height)
+	draw_texture_rect_region(gifts,Rect2(p.x-sz*.5,p.y-sz*height/506,sz,sz*height/506),rect)
+
+func coat():
+	var tint=Color.from_string(d.color,Color("90baa7")) if d.created else Color(host.COLORS[fur])
+	var key=tint.to_html(false)
+	if key=="90baa7": return mint
+	if not palettes.has(key):
+		# Reuse the legacy colour choice on the new coat, keeping the scarf and face intact.
+		var im=mint.get_image()
+		im.clear_mipmaps()
+		for y in im.get_height():
+			for x in im.get_width():
+				var px=im.get_pixel(x,y)
+				if px.a>.05 and px.g>px.r*1.015 and px.g>px.b*.96 and px.h>.19 and px.h<.56:
+					im.set_pixel(x,y,Color.from_hsv(tint.h,minf(.78,px.s*.85+tint.s*.44),px.v,px.a))
+		im.generate_mipmaps()
+		palettes[key]=ImageTexture.create_from_image(im)
+	return palettes[key]
+
+func actor(p,i,sz,flip=false):
+	var offsets=[459,458,414,440,402,448]
+	var factor=sz/512.0
+	draw_set_transform(p,0,Vector2(-1 if flip else 1,1))
+	draw_texture_rect_region(coat(),Rect2(-sz*.5,-offsets[i]*factor,sz,sz),Rect2(Vector2(i%3,i/3)*mint.get_width()/3.0,Vector2.ONE*mint.get_width()/3.0))
+	if d.created and d.form in ["leaf","star"]:
+		host.world.sprites.draw(self,33 if d.form=="leaf" else 34,Vector2(sz*.21,-sz*.46),sz*.25)
+	draw_set_transform(Vector2.ZERO)
+
+func _draw():
+	if host==null: return
+	zones.clear()
+	draw_texture_rect(host.world.art[room],Rect2(Vector2.ZERO,size),false)
+	for i in 32:
+		var p=Vector2(fmod(193*i+17*t,1280),120+fmod(i*151,524)+18*sin(i+t))
+		glow(p,2.1+1.45*sin(t*2+i))
+	if d.created and round_id<0: objects()
+	var running=foot.distance_to(goal)>2
+	var asleep=idle>19 and panel=="" and round_id<0
+	var frame=3+int(t*7)%2 if running else (1 if asleep else (5 if not d.created or (d.echo.best==5 and idle>5) else 0))
+	var lift=absf(sin(t*10))*12 if running else 0.0
+	if jump>0 and not host.world.still:
+		frame=2
+		lift=sin(jump*PI/.85)*56
+	draw_set_transform(foot,0,Vector2(1,.21))
+	for i in 4: draw_circle(Vector2.ZERO,92-i*9,Color("31112a36"))
+	draw_set_transform(Vector2.ZERO)
+	actor(foot-Vector2(0,lift),frame,(250 if not running else 224)+sin(t*2.7)*3,goal.x<foot.x)
+	if asleep: text("z  Z",foot.x+90,foot.y-184,28)
+	if round_id<0 and not (room=="garden" and foot.x>720): zones.pet=Rect2(foot.x-102,foot.y-221,204,226)
+	if not d.created:
+		pill("import","带回旧伙伴",1164,54,164)
+		pill("pet","点点我，带我回家",630,723,234,TEAL,PAPER,55)
+		draw_string_outline(title,Vector2(57,183),"灵 伴",HORIZONTAL_ALIGNMENT_CENTER,298,77,8,INK)
+		text("灵 伴",206,156,77,PAPER,298,true)
+		box(Rect2(62,202,288,43),Color("2a1515db"))
+		text("暮 光 浮 岛    ·    萤 火 来 信",206,223,19,GOLD)
+	elif round_id>=0:
+		zones.clear()
+		draw_rect(Rect2(0,0,1280,800),Color("170e332f"))
+		pill("","左右移动鼠标接住星星      %d / 5"%hits,640,54,374)
+		pill("close","结束",1190,54,108)
+		for i in 6: glow(star-Vector2(i*3,i*12),8-i)
+		glow(star,27)
+		draw_circle(star,13,Color.WHITE)
+	else:
+		pill("",d.name+"   ·   "+{"home":"窗边小屋","garden":"野花角","square":"萤灯广场"}[room],152,51,250)
+		pill("sound","有声" if host.chimes.enabled else "静音",969,51,88)
+		pill("motion","静景" if host.world.still else "动态",1068,51,88)
+		pill("old","更多玩法",1190,51,128)
+		var keys=["food","play","garden","square","book","home"]
+		var labels=["拖动喂食","接星星","花园","广场","图册","小屋"]
+		box(Rect2(350,697,580,95),WOOD,Color("c3955f"),28)
+		for i in 6:
+			var x=410+i*92
+			var r=Rect2(x-44,698,88,93)
+			var over=r.has_point(pointer)
+			zones[keys[i]]=r
+			icon(i,Vector2(x,730-5*int(over)),59)
+			text(labels[i],x,772,17,GOLD if over or room==keys[i] else PAPER,86)
+		var caption="放飞微光"
+		if e.phase=="flying": caption="归来还有 %d 秒"%maxi(0,ceili(e.due-host._now()))
+		if e.phase=="paused": caption="微光已暂停"
+		pill("travel",caption,809 if room=="home" else 641,169 if room=="home" else 51,173,TEAL)
+		if room=="home": glow(Vector2(809,206+sin(t*3)*4),9)
+	if life>0 and panel=="" and not carry and round_id<0:
+		var width=clampf(lines.length()*19+44,160,495)
+		pill("",lines,clampf(foot.x,width*.5+10,1270-width*.5),foot.y-259,width,PAPER,INK,49)
+	if carry: icon(0,pointer,82)
+	if not host.world.still:
+		for s in sparks: glow(s[0],s[2]*9)
+	if panel!="": overlay()
+
+func objects():
+	var sprites=host.world.sprites
+	if room=="home":
+		if e.secrets.size()==3:
+			pill("duet","窗边合奏",263,330,155,TEAL)
+		if e.get("song",false):
+			glow(Vector2(968,353),18+3*sin(t*3))
+			zones.song=Rect2(935,322,62,65)
+		if e.pin!="":
+			box(Rect2(194,378,128,140),PAPER,INK,4)
+			art(Echo.ROUTES.find(e.pin),Rect2(201,385,114,114))
+			zones["card"+str(Echo.ROUTES.find(e.pin))]=Rect2(194,378,128,140)
+		if d.garden.round>0: gift(3,Vector2(370,467),78)
+		if d.square.home!="":
+			draw_line(Vector2(1035,189),Vector2(1035,250),INK,6)
+			sprites.draw(self,20+int(t*3)%4,Vector2(1074,311),156)
+			pill("letter","阿澄来信" if e.letter=="" else "换窗饰",1068,348)
+			if e.letter=="garden": gift(3,Vector2(909,456),94)
+			if e.letter=="music": gift(4,Vector2(742,226),120)
+		if d.games>0:
+			for i in int(e.best): glow(Vector2(745+i*51,274+sin(i*1.5)*26),8)
+	elif room=="garden":
+		var stage=int(d.garden.wild)
+		for i in 3:
+			var p=[Vector2(860,610),Vector2(940,630),Vector2(997,589)][i]
+			if stage>0: gift(stage-1,p,97 if stage>2 else 80)
+			if stage==2 and d.garden.plan.is_empty():
+				if i not in wet:
+					zones["water"+str(i)]=Rect2(p.x-31,p.y-106,62,109)
+					var drop=p-Vector2(0,86+sin(t*3+i)*5)
+					draw_circle(drop,14,TEAL)
+					draw_circle(drop,11,Color("65ddea"))
+					draw_circle(drop-Vector2(3,4),4,Color.WHITE)
+				else: glow(p-Vector2(0,78),12)
+		if not d.garden.plan.is_empty(): pill("","照料中  %d 秒"%maxi(0,ceili(d.garden.plan.due-host._now())),830,420,192)
+		elif stage!=2: pill("plant",["种下野花","唤醒种子","","轻碰花苞","摘一朵带回家"][stage],830,435,186,TEAL)
+	else:
+		gift(5,Vector2(816,625),185)
+		if not host.journey.resident_done(): pill("friend","和小灰合灯" if e.met else "认识小灰",816,423,160,TEAL)
+		else:
+			sprites.draw(self,20+int(t*3)%4,Vector2(983,597),151)
+			if d.square.home=="": pill("hang","把灯带回去",917,414,173,TEAL)
+			else: pill("home","回家看灯",917,414)
+
+func overlay():
+	zones.clear()
+	draw_rect(Rect2(0,0,1280,800),Color("140c21a3"))
+	var route=Echo.ROUTES[choice]
+	var place=Echo.PLACE[route]
+	var busy=e.phase in ["flying","paused"]
+	if panel=="duet":
+		box(Rect2(169,99,942,610),PAPER,GOLD,24)
+		text("窗边合奏   ·   %d / 3"%duet.score,640,165,35,INK,550,true)
+		text(duet.message,640,232,21,TEAL,788)
+		pill("close","合上",1032,149,99)
+		for i in 3:
+			var r=Rect2(229+i*282,282,258,258)
+			box(r.grow(8),GOLD if duet.lit==i else INK,INK,9)
+			art(i,r)
+			if duet.lit!=i: draw_rect(r,Color("140a287c"))
+			else: glow(r.get_center(),34)
+			zones["note"+str(i)]=r
+			text(["叶","月","铃"][i],r.get_center().x,576,22,INK)
+		if duet.score==3: pill("duet","再弹一首",640,645,163,TEAL)
+		else:
+			for i in duet.phrase.size(): draw_circle(Vector2(640+(i-(duet.phrase.size()-1)*.5)*44,644),9,TEAL if i<duet.cursor else Color("d9b686"))
+	elif panel=="post":
+		box(Rect2(172,103,936,594),PAPER,GOLD,15)
+		var photo=Rect2(194,125,550,550)
+		art(choice,photo)
+		text("浮 岛 邮 局     /     0%d"%(choice+1),920,205,18,TEAL)
+		text(place,920,279,45,INK,305,true)
+		var story=Echo.FOUND[route].replace("。","。\n").split("\n",false)
+		for i in story.size(): text(story[i],920,353+i*34,20,INK,305)
+		if route in e.secrets:
+			text(GIFTS[choice],920,511,19,TEAL,303)
+			pill("pin","摆回书桌",920,598,172,TEAL)
+		else:
+			text("画中藏着一份礼物",920,496,22,TEAL)
+			text(HINTS[choice],920,548,18,INK,309)
+			var center=photo.position+POINTS[choice]*photo.size
+			zones.secret=Rect2(center-Vector2(78,74),Vector2(156,148))
+			if idle>6 or zones.secret.has_point(pointer) or (life>0 and "仔细看" in lines): glow(center,10+sin(t*3)*3)
+		pill("close","收好",1031,151,96)
+	elif panel in ["travel","book"]:
+		box(Rect2(169,99,942,610),PAPER,GOLD,24)
+		var book=panel=="book"
+		text("旅途图册    %d / 3"%e.cards.size() if book else ("微光在路上" if busy else "让微光去哪儿？"),640,160,38,INK,600,true)
+		pill("close","合上",1032,149,99)
+		text("每幅画里藏着一个音，集齐三个就能在窗边合奏。" if book else (e.why if busy else Echo.propose(d).why),640,218,20,TEAL,862)
+		for i in 3:
+			var r=Rect2(229+i*282,260,258,258)
+			var k=Echo.ROUTES[i]
+			var locked=book and k not in e.cards
+			box(r.grow(6),TEAL if i==choice and not book else Color("d5b682"),Color.TRANSPARENT,5)
+			art(i,r)
+			if locked or (busy and not book and i!=choice):
+				draw_rect(r,Color("251a30c9"))
+				if locked: text("等待来信",r.get_center().x,385)
+			elif book or not busy: zones[("card" if book else "pick")+str(i)]=r.grow(4).expand(r.end+Vector2(0,49))
+			text(("已找到  ·  " if book and k in e.secrets else ("选中  ·  " if not book and i==choice else ""))+Echo.PLACE[k],r.get_center().x,553,20,INK)
+		if book:
+			text("接星纪录   %d / 5       花笺   %d      画中秘密   %d / 3"%[e.best,d.garden.round,e.secrets.size()],528,636,20,INK,540)
+			pill("travel","去放微光",924,636,189,TEAL)
+		elif busy:
+			pill("pause" if e.phase=="flying" else "resume","暂停" if e.phase=="flying" else "继续这一趟",504,636,205,TEAL)
+			pill("cancel","撤销这一次",773,636,205)
+		else:
+			pill("decline","今天不去",322,630,159)
+			pill("prefer","记住我喜欢这里",541,630,199)
+			pill("go","只去一次   ·   "+place,860,630,298,TEAL)
+			text("45 秒后回来，关掉游戏也能完成这一次。",857,677,15,INK)
+	else:
+		box(Rect2(350,132,580,542),PAPER,GOLD,24)
+		pill("close","放下",856,180,99)
+		if panel=="friend": gift(5,Vector2(640,355),176)
+		else: actor(Vector2(640,344),5 if panel!="score" or hits<4 else 2,209)
+		if panel=="name":
+			text("以后，你想怎么叫我？",640,392,32,INK,526,true)
+			for i in 5:
+				var p=Vector2(516+62*i,551)
+				draw_circle(p,22,INK if fur==i else Color("d9b686"))
+				draw_circle(p,18,Color(host.COLORS[i]))
+				zones["fur"+str(i)]=Rect2(p-Vector2(25,25),Vector2(50,50))
+			pill("adopt","一起住吧",640,618,222,TEAL,PAPER,57)
+		elif panel=="score":
+			text("接住了 %d 颗星星"%hits,640,401,35,INK,500,true)
+			text("最高纪录会亮在窗边。水里也会有星星吗？",640,473,20,TEAL)
+			pill("play","再玩一局",517,577,184)
+			pill("travel","放飞一颗微光",747,577,222,TEAL)
+		elif panel=="friend":
+			text("小灰给你留了半盏灯",640,401,33,INK,503,true)
+			var material=e.core if e.core!="" else e.interest
+			text("我带%s，小灰出%s。一起点亮它吗？"%[host.Square.PIECES[material],"铜线" if material=="glass" else "星玻璃"],640,477,20,TEAL)
+			pill("lamp","一起点灯",640,579,211,TEAL)
+		elif panel=="letter":
+			text("对岸的阿澄寄来一封信",640,394,32,INK,525,true)
+			text("我看见你们的灯了。下次起雾的时候，",640,461,20,INK)
+			text("让我凭花香，还是铃声认出你的窗？",640,498,20,INK)
+			pill("flower","种一盆花",518,589,193,TEAL)
+			pill("music","挂一串铃",758,589,193,TEAL)
+	if life>0 and ("写入" in lines or "名字" in lines or "记住" in lines or "暂时" in lines): pill("",lines,640,751,550)

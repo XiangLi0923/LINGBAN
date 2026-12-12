@@ -32,7 +32,7 @@ internal static class Launcher
                 start.Arguments = "--main-pack \"" + Path.Combine(folder, "Lingban.pck") + "\"";
                 bool smoke = args.Length == 1 && args[0] == "--smoke";
                 if (smoke)
-                    start.Arguments += " --quit-after 60 --log-file \"" + Path.Combine(folder, "smoke.log") + "\" -- --qa --opening";
+                    start.Arguments += " --quit-after 60 --log-file \"" + Path.Combine(folder, "smoke.log") + "\" -- --qa --island";
                 start.WorkingDirectory = folder;
                 start.UseShellExecute = false;
                 start.EnvironmentVariables["LINGBAN_DATA_PATH"] = Path.Combine(folder, "灵伴存档");

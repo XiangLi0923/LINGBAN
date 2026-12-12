@@ -7,12 +7,26 @@ const SECONDS = 45
 const LIMIT = 32
 
 static func fresh() -> Dictionary:
-	return {"interest":"glass", "phase":"ready", "route":"", "core":"", "why":"", "due":0.0, "remaining":0.0, "log":[], "first":-1, "met":false, "seen":true, "letter":""}
+	return {"cards":[],"secrets":[],"pin":"","best":0,"interest":"glass", "phase":"ready", "route":"", "core":"", "why":"", "due":0.0, "remaining":0.0, "log":[], "first":-1, "met":false, "seen":true, "letter":""}
 
 static func valid(e: Variant) -> bool:
 	if not e is Dictionary or e.get("interest") not in ROUTES or e.get("phase") not in ["ready","flying","paused","declined","returned"]:
 		return false
 	if e.get("letter","") not in ["","garden","music"]:
+		return false
+	for field in ["cards","secrets"]:
+		var rows = e.get(field,[])
+		if not rows is Array or rows.size() > 3:
+			return false
+		for route in rows:
+			if route not in ROUTES or rows.count(route) != 1 or (field == "secrets" and route not in e.get("cards",[])):
+				return false
+	if not e.get("song",false) is bool or (e.get("song",false) and e.get("secrets",[]).size()!=3):
+		return false
+	if e.get("pin","") != "" and e.pin not in e.get("secrets",[]):
+		return false
+	var best = e.get("best",0)
+	if typeof(best) not in [TYPE_INT,TYPE_FLOAT] or best != floorf(best) or best < 0 or best > 5:
 		return false
 	for k in ["route","core"]:
 		if e.get(k) != "" and e.get(k) not in ROUTES:
@@ -61,6 +75,17 @@ static func act(d: Dictionary, kind: String, args: Dictionary, now: float) -> Di
 	if ready(e,now) and kind != "echo_return":
 		return bad
 	match kind:
+		"echo_song":
+			if e.secrets.size()!=3 or e.get("song",false): return bad
+			e.song=true
+			msg="三段风景合成了第一首歌。"
+		"echo_pin":
+			if pick not in e.cards:
+				return bad
+			if pick not in e.secrets:
+				e.secrets.append(pick)
+			e.pin = pick
+			msg = "把%s的风景摆在了桌上。" % PLACE[pick]
 		"echo_go":
 			if busy or pick not in ROUTES:
 				return bad
@@ -100,6 +125,8 @@ static func act(d: Dictionary, kind: String, args: Dictionary, now: float) -> Di
 			if not ready(e,now):
 				return bad
 			e.core = e.route
+			if e.route not in e.cards:
+				e.cards.append(e.route)
 			e.phase = "returned"
 			e.due = 0
 			e.seen = false

@@ -20,7 +20,7 @@ func run() -> void:
 		s.act("square_resident",{"piece":"gear"})
 		s.act("square_home")
 		s.act("echo_letter",{"answer":"garden"})
-		s.act("echo_go",{"route":"leaf"},Time.get_unix_time_from_system()-52)
+		s.act("echo_go",{"route":"leaf"},Time.get_unix_time_from_system() - (0 if "real" in args else 52))
 		quit(0 if s.save_to(folder) else 4)
 		return
 	var scene = load("res://main.tscn").instantiate()
@@ -32,15 +32,15 @@ func run() -> void:
 	for entry in d.echo.log:
 		if "重开后推演" in entry:
 			count += 1
-	var ok = count == 1 and d.echo.core == "leaf" and d.echo.phase == "returned" and d.echo.letter == "garden" and d.square.home == d.square.lamps[0].id and scene.ui.enter.text.contains("回到窗边")
+	var ok = count == 1 and d.echo.core == "leaf" and d.echo.phase == "returned" and d.echo.letter == "garden" and d.square.home == d.square.lamps[0].id and (scene.ui.island.panel=="post" if "first" in args else scene.ui.island.panel=="") and d.echo.cards==["leaf"]
 	print("RESTART ",ok," returns=",count," sequence=",scene.game.sequence)
-	scene.ui.enter.pressed.emit()
+	scene.ui.island.action("close")
 	await process_frame
-	scene.ui.sound.pressed.emit()
+	scene.ui.island.action("sound")
 	if "first" in args:
-		ok = ok and not scene.chimes.enabled and scene.game.sequence == 2
+		ok = ok and not scene.chimes.enabled and scene.game.sequence == 3
 	else:
-		ok = ok and scene.chimes.enabled and scene.game.sequence == 2
+		ok = ok and scene.chimes.enabled and scene.game.sequence == 3
 	scene.chimes.set_process(false)
 	await create_timer(1.8).timeout
 	quit(0 if ok else 1)

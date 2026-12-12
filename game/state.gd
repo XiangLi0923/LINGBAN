@@ -58,6 +58,7 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 				Echo.note(data.echo,"初次相处 · " + ("你摸了摸我的头。" if kind == "pet" else "你分给我第一口点心。"))
 			data.care = mini(int(data.care) + 1, 9999)
 		"game":
+			data.echo.best = maxi(int(data.echo.best),clampi(int(args.get("hits",0)),0,5))
 			if data.echo.first < 0:
 				data.echo.first = clampi(int(args.get("hits",0)),0,5)
 				Echo.note(data.echo,"第一颗微光 · 追了五次，接住 %d 颗。窗边留下了这一晚的光。" % data.echo.first)
@@ -303,6 +304,9 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 		data.echo.interest = "gear" if data.craft > data.nature else ("leaf" if data.nature > 0 else "glass")
 	if not data.echo.has("letter"):
 		data.echo.letter = ""
+	if not data.echo.has("cards"):
+		data.echo.cards = [] if data.echo.core == "" else [data.echo.core]
+	data.echo.merge({"pin":"","secrets":[],"best":maxi(0,int(data.echo.first))})
 	data.version = 7
 	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"
