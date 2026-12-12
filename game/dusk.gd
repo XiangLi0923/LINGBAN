@@ -26,6 +26,7 @@ func setup(scene) -> void:
 	quiet.flat = true
 	for k in ["font_color","font_hover_color","font_focus_color"]:
 		quiet.add_theme_color_override(k,Color("fff0cc"))
+	enter.add_theme_stylebox_override("focus",host._box(Color.TRANSPARENT,Color("ffdf9c"),24,0))
 	enter.grab_focus()
 
 func begin() -> void:

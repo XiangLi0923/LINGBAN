@@ -301,6 +301,8 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 	if loaded_version < 7:
 		data.echo = Echo.fresh()
 		data.echo.interest = "gear" if data.craft > data.nature else ("leaf" if data.nature > 0 else "glass")
+	if not data.echo.has("letter"):
+		data.echo.letter = ""
 	data.version = 7
 	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"

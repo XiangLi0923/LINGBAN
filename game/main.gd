@@ -45,8 +45,16 @@ func _ready() -> void:
 		legacy_hint = ""
 	game.load_from(save_folder)
 	add_child(chimes)
-	chimes.enabled = not qa_mode
+	var prefs = ConfigFile.new()
+	if not qa_mode:
+		prefs.load(save_folder.path_join("settings.ini"))
+	chimes.enabled = not qa_mode and prefs.get_value("play","sound",true) == true
 	_build()
+	if prefs.get_value("play","still",false) == true:
+		world.still = true
+		ui.motion.text = "恢复动态"
+	if game.data.created and game.data.square.home != "":
+		_say("你回来啦。阿澄从对岸捎来一封信，压在窗台上。" if game.data.echo.letter == "" else "灯还亮着。欢迎回家，同行者。")
 	if not game.load_notice.is_empty():
 		_say(game.load_notice)
 	_advance(_now(), true)
@@ -56,9 +64,21 @@ func _ready() -> void:
 	if not qa_mode or "--opening" in OS.get_cmdline_user_args():
 		ui.margin.visible = false
 		preload("res://dusk.gd").new().setup(self)
+		if qa_mode:
+			print("LINGBAN TITLE READY ", ProjectSettings.get_setting("application/config/version"), " art=",world.art.size())
+
+func _preferences() -> void:
+	if qa_mode:
+		return
+	var prefs = ConfigFile.new()
+	prefs.set_value("play","sound",chimes.enabled)
+	prefs.set_value("play","still",world.still)
+	if DirAccess.make_dir_recursive_absolute(save_folder) != OK or prefs.save(save_folder.path_join("settings.ini")) != OK:
+		_say("声音和动态选项只在本次有效，设置文件没能保存。")
 
 func _sound_toggle() -> void:
 	chimes.enabled = not chimes.enabled
+	_preferences()
 	ui.sound.text = "声音开" if chimes.enabled else "声音关"
 	if not chimes.enabled:
 		for voice in chimes.get_children():
@@ -68,6 +88,7 @@ func _sound_toggle() -> void:
 
 func _motion_toggle() -> void:
 	world.still = not world.still
+	_preferences()
 	ui.motion.text = "恢复动态" if world.still else "减少动态"
 
 func _now() -> float:
@@ -258,7 +279,7 @@ func _build() -> void:
 	ui.footer = _line(foot, "", 13, Color("e5d4b6"))
 	ui.footer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ui.footer.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	for spec in [["微光远行",journey.open,"flight"],["声音关" if qa_mode else "声音开",_sound_toggle,"sound"],["减少动态",_motion_toggle,"motion"]]:
+	for spec in [["微光远行",journey.open,"flight"],["声音开" if chimes.enabled else "声音关",_sound_toggle,"sound"],["减少动态",_motion_toggle,"motion"]]:
 		var control = _button(foot,spec[0],spec[1],spec[2])
 		control.size_flags_horizontal = Control.SIZE_SHRINK_END
 		control.flat = true
@@ -269,7 +290,7 @@ func _build() -> void:
 
 func _build_create(panel: VBoxContainer) -> void:
 	ui.create_panel = panel
-	_line(panel, "给这团小小的混沌起个名字，选一抹初始颜色。", 15, MUTED)
+	_line(panel, "给它起个名字，选一抹初始颜色。", 15, MUTED)
 	var name_field = LineEdit.new()
 	name_field.placeholder_text = "输入名字"
 	name_field.max_length = 16
@@ -285,6 +306,10 @@ func _build_create(panel: VBoxContainer) -> void:
 		colors.add_icon_item(ImageTexture.create_from_image(swatch), names[i])
 	panel.add_child(colors)
 	ui.colors = colors
+	colors.item_selected.connect(func(i):
+		world.current_data = game.data.duplicate(true)
+		world.current_data.color = COLORS[i]
+		world.react())
 	_line(panel,"你最想去哪里？",14,MUTED)
 	ui.interest = journey.select(panel,"glass")
 	ui.style = OptionButton.new()
@@ -298,6 +323,8 @@ func _build_create(panel: VBoxContainer) -> void:
 
 func _build_home(panel: VBoxContainer) -> void:
 	ui.home_panel = panel
+	_button(panel,"阿澄的信",journey.letter,"letter")
+	_button(panel,"听听这盏灯  ·  回声星图",journey.sky,"sky")
 	_button(panel, "去第一座花园", func(): _page("garden"), "open_garden")
 	ui.home_guest = _line(panel, "", 15, MUTED)
 	var note = PanelContainer.new()
@@ -381,12 +408,12 @@ func _resize() -> void:
 	var padding = 9 if compact else 22
 	for side in ["left", "right", "top", "bottom"]:
 		ui.margin.add_theme_constant_override("margin_" + side, padding)
-	ui.edition.visible = not compact
+	ui.edition.visible = viewport_size.x >= 870
 	ui.spread.vertical = compact
 	ui.spread.add_theme_constant_override("separation", 9 if compact else 16)
 	ui.paper.custom_minimum_size = Vector2(0,580) if compact else Vector2(clampf(viewport_size.x * 0.31, 342.0, 460.0),0)
 	ui.footer.visible = not compact
-	world.custom_minimum_size.y = clampf(viewport_size.x * 0.71, 242.0, 355.0) if compact else clampf(viewport_size.y - 338.0, 302.0, 840.0)
+	world.custom_minimum_size.y = clampf(viewport_size.x * 0.71, 242.0, 355.0) if compact else clampf(viewport_size.y - (361.0 if view == "garden" else (259.0 if not game.data.created else 301.0)), 302.0, 840.0)
 	for child in ui.root.get_children():
 		if child is AcceptDialog and child.visible and child.has_meta("body_height"):
 			_fit_dialog(child)
@@ -472,6 +499,8 @@ func _touch_companion() -> void:
 
 func _say(message: String) -> void:
 	ui.speech.text = message
+	if ui.has("sidebar") and view != "journal":
+		ui.sidebar.scroll_vertical = 0
 
 func _act(kind: String, args: Dictionary = {}) -> bool:
 	var before = game.data.duplicate(true)
@@ -563,7 +592,7 @@ func _process(delta: float) -> void:
 	if mini_active:
 		mini_phase += delta * 1.65
 		mini_value = (sin(mini_phase) + 1.0) * 0.5
-		ui.mini_bar.value = mini_value * 100.0
+		ui.chase.queue_redraw()
 	clock_accum += delta
 	if clock_accum >= 0.45:
 		clock_accum = 0.0
@@ -602,8 +631,13 @@ func _refresh() -> void:
 	var g: Dictionary = d.garden
 	var active = not g.plan.is_empty() or not d.trip.is_empty() or Garden.guest_here(g, _now())
 	var garden_view = view == "garden" and d.created
+	_resize()
 	journey.refresh()
 	ui.create_panel.visible = not d.created
+	ui.sky.visible = d.square.home != ""
+	ui.letter.visible = ui.sky.visible
+	ui.letter.text = "拆开阿澄的信  ·  本机居民" if d.echo.letter == "" else "重读阿澄的信  ·  更换窗饰"
+	ui.flight.visible = d.created
 	ui.home_panel.visible = d.created and view == "home"
 	ui.garden_panel.visible = garden_view
 	ui.journal_panel.visible = d.created and view == "journal"
@@ -647,7 +681,11 @@ func _refresh() -> void:
 	if view == "journal":
 		_fill_journal()
 	world.now_override = manual_time
-	world.show_world(d, "square" if view == "square" else "garden" if garden_view else "home", selected if garden_view else "")
+	var preview = d
+	if not d.created:
+		preview = d.duplicate(true)
+		preview.color = COLORS[ui.colors.selected]
+	world.show_world(preview, "square" if view == "square" else "garden" if garden_view else "home", selected if garden_view else "")
 	if view == "square":
 		ui.place.text = "回声广场"
 		ui.title.text = "在广场合做一盏灯"
@@ -659,6 +697,8 @@ func _refresh() -> void:
 	ui.garden_memory.visible = g.guest.leafnote or g.guest.stoneart
 	ui.favorites.text = "翻开珍藏页（%d／%d）" % [g.album.favorites.size(), Garden.MAX_FAVORITES]
 	ui.home_caption.text = "点灵伴打个招呼；点窗边小物或花笺，回想它的来历。" if _has_memory_object() else "窗边的小屋  ·  点击灵伴，和它打个招呼。"
+	if not d.created:
+		ui.home_caption.text = "挑一抹颜色，看看它在暮色里的模样。"
 	ui.footer.text = "暮光浮岛 0.8   ·   本机存档"
 
 func _has_memory_object() -> bool:
@@ -668,6 +708,12 @@ func _has_memory_object() -> bool:
 	return false
 
 func _open_memory(group: String) -> void:
+	if group == "letter":
+		journey.letter()
+		return
+	if group == "sky":
+		journey.sky()
+		return
 	if not game.data.created:
 		return
 	if is_instance_valid(ui.get("memory_dialog")):
@@ -1026,31 +1072,23 @@ func _preview_growth() -> void:
 func _start_game() -> void:
 	if mini_active:
 		return
-	mini = _dialog("一起追光球", "结束")
+	mini = _dialog("追光  /  星星从哪里来", "先休息", 340 if get_window().size.x < 760 else 420)
 	mini.confirmed.connect(_cancel_game)
 	mini.canceled.connect(_cancel_game)
 	var panel = _column(mini, 9)
-	var hint = _line(panel, "亮点靠近中线时按空格。\n也可以点「接住」，共五次。", 15, MUTED)
+	var hint = _line(panel, "星星飞进两条虚线之间时，点画面，\n按空格或点「接住」。一共五次。", 15, MUTED)
 	hint.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var bar = ProgressBar.new()
-	bar.custom_minimum_size.y = 25
-	bar.max_value = 100
-	bar.show_percentage = false
-	panel.add_child(bar)
-	var marker = ColorRect.new()
-	marker.color = Color("285e59")
-	marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bar.add_child(marker)
-	marker.anchor_left = 0.5
-	marker.anchor_right = 0.5
-	marker.anchor_bottom = 1.0
-	marker.offset_left = -1.0
-	marker.offset_right = 1.0
-	ui.mini_bar = bar
+	var field = preload("res://starlight.gd").new()
+	field.setup(self)
+	if get_window().size.x < 760:
+		field.custom_minimum_size.y = 121
+	panel.add_child(field)
+	ui.chase = field
 	ui.mini_score = _line(panel, "", 16)
 	_button(panel, "接住", _hit, "hit")
 	mini.window_input.connect(_mini_key)
-	mini_phase = 0.0
+	mini_phase = -PI/2
+	mini_value = 0.0
 	mini_attempts = 0
 	mini_hits = 0
 	mini_active = true
@@ -1066,8 +1104,15 @@ func _hit() -> void:
 	if not mini_active:
 		return
 	mini_attempts += 1
-	if absf(mini_value - 0.5) < 0.20:
+	ui.chase.flash = 1.0
+	ui.chase.caught = absf(mini_value - 0.5) < 0.20
+	if ui.chase.caught:
+		chimes.ring(ui.chase.NOTES[mini_hits])
 		mini_hits += 1
+	else:
+		chimes.ring(196.0,-21)
+	mini_phase = PI/2 if mini_attempts%2 else -PI/2
+	mini_value = 1.0 if mini_attempts%2 else 0.0
 	_update_score()
 	if mini_attempts >= 5:
 		mini.hide()
@@ -1159,7 +1204,9 @@ func _build_square(panel: VBoxContainer) -> void:
 	ui.square_code.editable = false
 	ui.square_code.placeholder_text = "邀请码或回信码"
 	panel.add_child(ui.square_code)
-	_button(panel, "复制来信码", func(): DisplayServer.clipboard_set(ui.square_code.text), "square_copy")
+	_button(panel, "复制来信码", func():
+		DisplayServer.clipboard_set(ui.square_code.text)
+		_say("已复制到本机剪贴板。是否交给朋友，由你决定。"), "square_copy")
 	var incoming = LineEdit.new()
 	incoming.placeholder_text = "粘贴 LB1- 来信码"
 	incoming.max_length = 1000

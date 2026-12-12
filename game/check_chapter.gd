@@ -51,6 +51,7 @@ func _run() -> void:
 	u.next_step.pressed.emit()
 	expect(scene.game.data.care == 1,"touch from guide")
 	u.next_step.pressed.emit()
+	await snap("chase")
 	for i in 5:
 		scene.mini_value = 0.5
 		u.hit.pressed.emit()
@@ -93,8 +94,20 @@ func _run() -> void:
 	u.next_step.pressed.emit()
 	expect(scene.view == "home" and scene.game.data.square.home != "","home lamp")
 	await snap("window")
+	u.sky.pressed.emit()
+	await snap("sky")
+	u.stars.play(3)
+	expect("叶背" in u.stars.story.text,"map plays actual discovery")
+	u.stars.get_window().hide()
+	u.stars.get_window().queue_free()
+	await process_frame
+	u.letter.pressed.emit()
+	await snap("letter")
+	u.letter_music.pressed.emit()
+	await process_frame
+	expect(scene.game.data.echo.letter == "music","local letter decorates window")
 	var reopened = State.new()
-	expect(reopened.load_from(scene.save_folder) and reopened.data.echo.core == "leaf" and reopened.data.square.home == scene.game.data.square.home,"real persisted lamp and echo")
+	expect(reopened.load_from(scene.save_folder) and reopened.data.echo.letter == "music" and reopened.data.echo.core == "leaf" and reopened.data.square.home == scene.game.data.square.home,"real persisted lamp and echo")
 	u.next_step.pressed.emit()
 	await snap("journal")
 	expect(scene.view == "journal","epilogue")

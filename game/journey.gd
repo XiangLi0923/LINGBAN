@@ -4,7 +4,6 @@ const Square = preload("res://square.gd")
 const Garden = preload("res://garden.gd")
 var host
 var next: Callable
-var last = ""
 var ink = Color("275a55")
 
 func build(scene, parent) -> void:
@@ -47,6 +46,8 @@ func refresh() -> void:
 		step("微光  /  " + Echo.PLACE[e.route],e.why,"已暂停" if paused else "余 %d 秒 · 管理" % left,open)
 	elif not e.seen:
 		step("来自" + Echo.PLACE[e.core],Echo.FOUND[e.core],"收下回声",read)
+	elif page == "journal" and d.square.home == "" and e.phase in ["returned","declined"]:
+		step("三  /  回声广场","现在去找小灰吧。我们还缺一片灯材。","去广场",func(): host._page("square"))
 	elif page == "journal":
 		step("手记  /  说给你听","想换个地方看看？可以告诉我，也可以让我坚持自己的小主意。","偏好与远行",open)
 	elif page == "square":
@@ -81,6 +82,38 @@ func refresh() -> void:
 		step("三  /  木桥那一头","小灰在等一位愿意一起做灯的人。","去回声广场",func(): host._page("square"))
 	else:
 		step("尾声  /  回家的光","原来，从外面看，我们也有一扇亮着的窗。","翻开手记",func(): host._page("journal"))
+
+func letter() -> void:
+	var d = host.game.data
+	var box = host._dialog("从对岸来的信    /    本机故事", "把信收好",440)
+	var col = host._column(box,12)
+	host._line(col,"给亮着灯的那扇窗",22,ink,true)
+	host._line(col,"昨晚我划船回家，雾把桥吃掉了。我往前划了三桨，看见一盏小灯。再划三桨，它还在。",16)
+	host._line(col,"我想把花和铃铛送给你。挑一样放到窗边吧。要是下回雾再来，我们就有两种办法找到彼此了。",16)
+	host._line(col,"阿澄  ·  系统居民，选择只保存在本机",14,host.MUTED)
+	for key in ["garden","music"]:
+		var current = d.echo.letter == key
+		var button = host._button(col,("窗边已有  ·  " if current else "收下  ·  ") + ("一盆野花" if key == "garden" else "一串风铃"),func():
+			if host._act("echo_letter",{"answer":key}):
+				box.queue_free(), "letter_"+key)
+		button.disabled = current
+	box.popup_centered()
+
+func sky() -> void:
+	var box = host._dialog("回声星图    /    窗里的五颗星","回到小屋",430)
+	var col = host._column(box,11)
+	var map = preload("res://starlight.gd").new()
+	map.setup(host,true)
+	col.add_child(map)
+	host.ui.stars = map
+	map.story = host._line(col,"",16,ink)
+	map.story.custom_minimum_size.y = 78
+	var row = host._row(col)
+	for i in 5:
+		host._button(row,["窗","光","花","路","灯"][i],map.play.bind(i))
+	host._line(col,"轻点星星，按你的顺序弹一遍这段旅程。",14,host.MUTED)
+	map.play(4)
+	box.popup_centered()
 
 func home() -> void:
 	if host._act("square_home"):

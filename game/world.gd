@@ -135,10 +135,25 @@ func _draw() -> void:
 				draw_circle(mote,3+i*4,Color(tint,0.8 if i == 0 else 0.07))
 			draw_line(mote-Vector2(0,9),mote+Vector2(0,9),tint,2)
 			draw_line(mote-Vector2(7,0),mote+Vector2(7,0),tint,2)
+		if echo.get("letter","") != "":
+			var place = _at(Vector2(0.735,0.54))
+			if echo.letter == "garden":
+				sprites.draw(self,28,place,unit*1.35)
+			else:
+				for i in 3:
+					var anchor = place + Vector2((i-1)*unit*0.28,-unit*1.7)
+					var end = anchor+Vector2(sin(elapsed*2.3+i)*unit*0.11,unit*(1.05+i*0.22))
+					draw_line(anchor,end,Color("50302d"),2)
+					draw_line(end-Vector2(0,unit*0.42),end,Color("ffcc78"),5)
+					draw_circle(end,unit*0.075,Color("faf0cd"))
+			_memory_area("letter",Rect2(place-Vector2(0.65,1.7)*unit,Vector2(1.3,1.85)*unit))
 		var plaza: Dictionary = current_data.get("square", Square.fresh())
 		for lamp in plaza.lamps:
 			if lamp.id == plaza.home:
-				_draw_lantern(_at(Vector2(0.611, 0.659)), unit * 0.76, lamp)
+				var hook = _at(Vector2(0.675, 0.636))
+				draw_line(hook - Vector2(0,unit*2.5),hook - Vector2(0,unit*1.05),Color("47362b"),2)
+				_draw_lantern(hook, unit * 0.94, lamp)
+				_memory_area("sky",Rect2(hook-Vector2(0.62,1.85)*unit,Vector2(1.24,2.0)*unit))
 				break
 	if drew_keepsake:
 		var page_pos = _at(Vector2(0.25, 0.79))

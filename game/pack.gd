@@ -24,7 +24,7 @@ func _initialize() -> void:
 	if error == OK:
 		error = packer.add_file("project.binary", binary_settings)
 	for filename in ["main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
-			"echo.gd", "dusk.gd", "chimes.gd", "journey.gd", "sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
+			"starlight.gd", "echo.gd", "dusk.gd", "chimes.gd", "journey.gd", "sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
 			"art/square.webp", "art/sprites.png"]:
 		if error == OK:
 			error = packer.add_file(filename, ProjectSettings.globalize_path("res://" + filename))

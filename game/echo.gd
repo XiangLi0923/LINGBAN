@@ -7,10 +7,12 @@ const SECONDS = 45
 const LIMIT = 32
 
 static func fresh() -> Dictionary:
-	return {"interest":"glass", "phase":"ready", "route":"", "core":"", "why":"", "due":0.0, "remaining":0.0, "log":[], "first":-1, "met":false, "seen":true}
+	return {"interest":"glass", "phase":"ready", "route":"", "core":"", "why":"", "due":0.0, "remaining":0.0, "log":[], "first":-1, "met":false, "seen":true, "letter":""}
 
 static func valid(e: Variant) -> bool:
 	if not e is Dictionary or e.get("interest") not in ROUTES or e.get("phase") not in ["ready","flying","paused","declined","returned"]:
+		return false
+	if e.get("letter","") not in ["","garden","music"]:
 		return false
 	for k in ["route","core"]:
 		if e.get(k) != "" and e.get(k) not in ROUTES:
@@ -112,6 +114,11 @@ static func act(d: Dictionary, kind: String, args: Dictionary, now: float) -> Di
 				return bad
 			e.met = true
 			msg = "小灰（系统居民）说：你留一面给自己，我留一面给路。"
+		"echo_letter":
+			if d.square.home == "" or args.get("answer") not in ["garden","music"] or e.get("letter","") == args.answer:
+				return bad
+			e.letter = args.answer
+			msg = "阿澄（本机居民）· " + ("你给窗台添了一盆风里的花。她说，隔着雾也认得这片绿。" if e.letter == "garden" else "你给窗台挂了一串铃。她说，起风时两座岛就在合奏。")
 		"echo_read":
 			e.seen = true
 			return {"ok":true,"text":"我把这一趟，夹在手记里了。"}
