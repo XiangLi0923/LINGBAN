@@ -1,0 +1,8 @@
+qa/
+.godot/
+*.uid
+*.import
+*.pck
+*.exe
+builds/
+*.log
