@@ -22,6 +22,7 @@ var current_data: Dictionary = {}
 var location_name = "home"
 var selection = ""
 var preview_form = ""
+var still = false
 var elapsed = 0.0
 var bounce = 0.0
 var wipe = 0.0
@@ -80,7 +81,7 @@ func react_lantern() -> void:
 	lantern_reaction_until = elapsed + 2.0
 
 func _process(delta: float) -> void:
-	elapsed += delta
+	elapsed += 0.0 if still else delta
 	wipe = maxf(0.0, wipe - delta)
 	bounce = maxf(0.0, bounce - 2.9 * delta)
 	stones_motion = maxf(0.0, stones_motion - delta)
@@ -103,6 +104,10 @@ func _draw() -> void:
 		draw_texture_rect(bg, view_rect, false)
 	if current_data.is_empty():
 		return
+	for i in 18:
+		var beat = elapsed * 0.55 + i * 3.73
+		var at = Vector2(fposmod(i*0.371,1.0),fposmod(i*0.238,0.72)+0.12)*size + Vector2(sin(beat)*14,cos(beat*0.63)*9)
+		draw_circle(at,2,Color(1,0.88,0.58,0.38+0.28*sin(beat)))
 	if location_name == "square":
 		_draw_square()
 		return
@@ -120,6 +125,16 @@ func _draw() -> void:
 	drew_collection = {"leaf": false, "stone": false}
 	if not is_garden:
 		_draw_collection(g, unit)
+		var echo = current_data.get("echo",{})
+		if current_data.games > 0 or echo.get("core","") != "":
+			var mote = _at(Vector2(0.34,0.46)) + Vector2(sin(elapsed)*8,cos(elapsed*1.8)*6)
+			var tint = Color(Square.TINTS.get(echo.get("core",""),"ffdb8a"))
+			if echo.get("phase") == "flying":
+				mote += Vector2(cos(elapsed),sin(elapsed))*unit*0.65
+			for i in 6:
+				draw_circle(mote,3+i*4,Color(tint,0.8 if i == 0 else 0.07))
+			draw_line(mote-Vector2(0,9),mote+Vector2(0,9),tint,2)
+			draw_line(mote-Vector2(7,0),mote+Vector2(7,0),tint,2)
 		var plaza: Dictionary = current_data.get("square", Square.fresh())
 		for lamp in plaza.lamps:
 			if lamp.id == plaza.home:
@@ -336,12 +351,13 @@ func _draw_lantern(foot: Vector2, unit: float, lamp: Dictionary) -> void:
 	if lamp.is_empty():
 		sprites.draw(self, Sprites.LAMP_DARK, foot, unit * 1.8)
 		return
+	var hue = Color(Square.TINTS.get(current_data.get("echo",{}).get("core",""),"ffb952"))
 	var pulse = (sin(elapsed * 2.5) + 1.0) * 0.5
 	var frame = 20 + [0, 1, 2, 3, 2, 1][int(elapsed * 2.8) % 6]
 	var center = foot - Vector2(0, unit * 0.63)
 	for layer in range(3):
 		draw_circle(center, unit * (0.56 + 0.24 * layer + 0.07 * pulse),
-			Color(1.0, 0.72, 0.32, 0.050 + pulse * 0.025), true, -1, true)
+			Color(hue,0.10 + pulse * 0.06), true, -1, true)
 	sprites.draw(self, frame, foot, unit * 1.8)
 	for index in range(2):
 		var tint = Color(Square.TINTS[lamp.pieces[index]])

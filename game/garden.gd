@@ -156,7 +156,7 @@ static func _any(text: String, phrases: Array) -> bool:
 
 static func act(data: Dictionary, kind: String, args: Dictionary, now: float) -> Dictionary:
 	var g: Dictionary = data.garden
-	if kind in ["garden_observe", "garden_delegate", "garden_water", "garden_press"] and guest_here(g, now):
+	if kind in ["garden_observe", "garden_delegate", "garden_water", "garden_press", "garden_tend"] and guest_here(g, now):
 		return _result(false, "小灰还在花园。先和它做点什么，或说声下次见吧。")
 	match kind:
 		"garden_pin":
@@ -248,6 +248,12 @@ static func act(data: Dictionary, kind: String, args: Dictionary, now: float) ->
 			g.allowed = allow
 			g.next_at = now + INTERVAL if allow else 0.0
 			return _result(true, "我们各自待着时，我也可以去看看花园了。" if allow else "接下来我会等你一起去花园。")
+		"garden_tend":
+			if not g.plan.is_empty() or not data.trip.is_empty() or int(g.wild) not in [0,1,3]:
+				return _result(false,"先看看花园现在需要什么吧。")
+			var step = ["seed","sprout","","bloom"][int(g.wild)]
+			_begin(g,{"action":step,"plot":"wild","reason":"你陪我照看野花角。","basis":"invitation"},"together",now)
+			return _result(true,plan_text(g.plan))
 		"garden_observe", "garden_delegate":
 			if not g.plan.is_empty() or not data.trip.is_empty():
 				return _result(false, "让我先把手头这件事做完。")
