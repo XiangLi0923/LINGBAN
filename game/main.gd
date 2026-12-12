@@ -705,7 +705,7 @@ func _refresh() -> void:
 	ui.home_caption.text = "点灵伴打个招呼；点窗边小物或花笺，回想它的来历。" if _has_memory_object() else "窗边的小屋  ·  点击灵伴，和它打个招呼。"
 	if not d.created:
 		ui.home_caption.text = "挑一抹颜色，看看它在暮色里的模样。"
-	ui.footer.text = "暮光浮岛 0.9   ·   本机存档"
+	ui.footer.text = "暮光浮岛 0.10   ·   本机存档"
 
 func _has_memory_object() -> bool:
 	for key in Garden.OBJECT_NAMES:
@@ -1159,7 +1159,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 0.1—0.8 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1—0.9 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -1175,7 +1175,7 @@ func _choose_legacy() -> void:
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
 	if not game.import_previous(folder):
-		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.8 的「灵伴存档」。")
+		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.9 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before

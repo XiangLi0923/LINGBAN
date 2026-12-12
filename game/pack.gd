@@ -23,7 +23,7 @@ func _initialize() -> void:
 	error = packer.pck_start(output.path_join("Lingban.pck"))
 	if error == OK:
 		error = packer.add_file("project.binary", binary_settings)
-	for filename in ["island.gd", "duet.gd", "art/mint.png", "art/atlas.png", "art/gifts.png", "main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
+	for filename in ["tide.gd","ferry.gd","art/tide.png","island.gd", "duet.gd", "art/mint.png", "art/atlas.png", "art/gifts.png", "main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
 			"starlight.gd", "echo.gd", "dusk.gd", "chimes.gd", "journey.gd", "sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
 			"art/square.webp", "art/sprites.png"]:
 		if error == OK:

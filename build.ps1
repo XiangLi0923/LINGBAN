@@ -13,5 +13,5 @@ Copy-Item -LiteralPath $runtime -Destination "$dest\bin\LingbanRuntime.exe"
 & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /reference:System.Windows.Forms.dll "/out:$dest\Lingban.exe" game\Launcher.cs
 if ($LASTEXITCODE -ne 0) { throw 'Launcher compile failed' }
 Copy-Item -LiteralPath 'PLAY.txt' -Destination $dest
-Compress-Archive -LiteralPath $dest -DestinationPath 'builds\release\Lingban-Windows-0.9.zip'
-Get-FileHash 'builds\release\Lingban-Windows-0.9.zip'
+Compress-Archive -LiteralPath $dest -DestinationPath 'builds\release\Lingban-Windows-0.10.zip'
+Get-FileHash 'builds\release\Lingban-Windows-0.10.zip'

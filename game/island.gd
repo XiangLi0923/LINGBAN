@@ -8,6 +8,11 @@ const TEAL = Color("166257")
 const POINTS = [Vector2(.37,.72),Vector2(.68,.24),Vector2(.22,.34)]
 const HINTS = ["找找看，谁在叶子底下打瞌睡？","哪一弯月亮，捞起来不会湿？","是谁在屋檐下唱歌？"]
 const GIFTS = ["我走得很轻，没吵醒小兔。","月亮缺的那一块，像不像我咬的？","我学会了风的声音。叮——"]
+var ferry=preload("res://ferry.gd").new()
+var wind=false
+var streak=0
+var record=0
+var targets=[]
 var host
 var duet=preload("res://duet.gd").new()
 var mint
@@ -133,18 +138,23 @@ func _process(delta):
 			speak(["","种牌立好了。","点点水珠，给小苗浇水吧！","花苞鼓起来了！","闻到了吗？花开了！"][int(last_stage)])
 	if round_id>=0:
 		age += delta
-		var speed = 1.95 - round_id*.14
-		star = Vector2([390,890,510,765,445][round_id]+sin(age*3.2+round_id)*60,92+536*age/speed)
+		var speed = (1.54-round_id*.046) if wind else 1.95 - round_id*.14
+		star = Vector2(targets[round_id]+sin(age*3.2+round_id)*(106 if wind else 60),92+536*age/speed)
 		if age>=speed:
 			if absf(star.x-foot.x)<91:
 				hits+=1
+				streak+=1
+				record=maxi(record,streak)
 				burst(star-Vector2(0,100))
 				host.chimes.ring(440*pow(2,hits/6.0))
+			else: streak=0
 			round_id+=1
 			age=0
-			if round_id==5:
+			if round_id==(15 if wind else 5):
 				round_id=-1
-				if perform("game",{"hits":hits}): panel="score"
+				if wind:
+					if perform("echo_wind",{"score":record}): panel="score"
+				elif perform("game",{"hits":hits}): panel="score"
 	elif idle>9 and idle<10 and panel=="" and d.created and not host.world.still:
 		goal.x = (799 if room=="home" else 634) if foot.x<600 else 418
 		idle=11
@@ -190,6 +200,14 @@ func _gui_input(event):
 			life=0
 
 func action(key):
+	if panel=="ferry":
+		ferry.input(self,"leave" if key=="close" else key)
+		queue_redraw()
+		return
+	if key=="ferry":
+		panel="ferry"
+		ferry.open(self)
+		return
 	var route = Echo.ROUTES[choice]
 	match key:
 		"close":
@@ -226,7 +244,15 @@ func action(key):
 				speak("我叫%s！拖一口果冻给我嘛。"%d.name)
 		"home","garden","square": change(key)
 		"food": carry=true
-		"play":
+		"play","wind":
+			wind=key=="wind"
+			streak=0
+			record=0
+			targets.clear()
+			var x=640
+			for i in 15:
+				x=clampi(x+randi_range(190,394)*(1 if x<640 else -1),331,949)
+				targets.append(x)
 			panel=""
 			round_id=0
 			age=0
@@ -364,6 +390,9 @@ func actor(p,i,sz,flip=false):
 
 func _draw():
 	if host==null: return
+	if panel=="ferry":
+		ferry.render(self)
+		return
 	zones.clear()
 	draw_texture_rect(host.world.art[room],Rect2(Vector2.ZERO,size),false)
 	for i in 32:
@@ -393,13 +422,24 @@ func _draw():
 	elif round_id>=0:
 		zones.clear()
 		draw_rect(Rect2(0,0,1280,800),Color("170e332f"))
-		pill("","左右移动鼠标接住星星      %d / 5"%hits,640,54,374)
+		pill("",("风中追光    %d / 15    连击 %d"%[hits,streak] if wind else "左右移动鼠标接住星星      %d / 5"%hits),640,54,374)
 		pill("close","结束",1190,54,108)
+		if wind:
+			var landing=targets[round_id]+sin((1.54-round_id*.046)*3.2+round_id)*106
+			draw_arc(Vector2(landing,644),32,0,TAU,40,GOLD,3,true)
+			if round_id<14: text("下一颗   "+("往左" if targets[round_id+1]<landing else "往右"),640,746,22)
 		for i in 6: glow(star-Vector2(i*3,i*12),8-i)
 		glow(star,27)
 		draw_circle(star,13,Color.WHITE)
 	else:
 		pill("",d.name+"   ·   "+{"home":"窗边小屋","garden":"野花角","square":"萤灯广场"}[room],152,51,250)
+		if room=="home":
+			var v=e.get("tide",{"route":[],"wish":""})
+			pill("ferry","雾渡   ·   %d / 6"%v.route.size(),393,51,174,TEAL)
+			if v.wish!="":
+				for i in (2 if v.wish=="ask" else 1):
+					var x=750+int(75*sin(t*.63)) if v.wish=="boat" or i==1 else 831
+					host.world.sprites.draw(self,21,Vector2(x,405+3*sin(t*2)),69)
 		pill("sound","有声" if host.chimes.enabled else "静音",969,51,88)
 		pill("motion","静景" if host.world.still else "动态",1068,51,88)
 		pill("old","更多玩法",1190,51,128)
@@ -553,9 +593,9 @@ func overlay():
 			pill("adopt","一起住吧",640,618,222,TEAL,PAPER,57)
 		elif panel=="score":
 			text("接住了 %d 颗星星"%hits,640,401,35,INK,500,true)
-			text("最高纪录会亮在窗边。水里也会有星星吗？",640,473,20,TEAL)
-			pill("play","再玩一局",517,577,184)
-			pill("travel","放飞一颗微光",747,577,222,TEAL)
+			text(("本局连击 %d    历史连击 %d"%[record,e.get("wind",0)] if wind else "试试风中追光？看准落点，连续接住十五颗。"),640,473,20,TEAL)
+			pill("play","轻松五颗",517,577,184)
+			pill("wind","风中追光",747,577,222,TEAL)
 		elif panel=="friend":
 			text("小灰给你留了半盏灯",640,401,33,INK,503,true)
 			var material=e.core if e.core!="" else e.interest

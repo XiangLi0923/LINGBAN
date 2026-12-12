@@ -3,6 +3,7 @@ extends RefCounted
 const ROUTES = ["leaf", "glass", "gear"]
 const PLACE = {"leaf":"叶背小径", "glass":"镜水湾", "gear":"风铃桥"}
 const FOUND = {"leaf":"叶背的露珠都朝着同一边。让灯芯也长出一点绿吧。", "glass":"水里有两颗星，抬头却只有一颗。另一颗，是我们的窗。", "gear":"风每过一道桥缝，就敲一下铜铃。我记下了最轻的那一声。"}
+const Tide=preload("res://tide.gd")
 const SECONDS = 45
 const LIMIT = 32
 
@@ -14,6 +15,8 @@ static func valid(e: Variant) -> bool:
 		return false
 	if e.get("letter","") not in ["","garden","music"]:
 		return false
+	if e.has("tide") and not Tide.valid(e.tide): return false
+	if e.get("wind",0) not in range(16) and not (typeof(e.get("wind"))==TYPE_FLOAT and e.wind==floorf(e.wind) and e.wind>=0 and e.wind<=15): return false
 	for field in ["cards","secrets"]:
 		var rows = e.get(field,[])
 		if not rows is Array or rows.size() > 3:
@@ -75,6 +78,17 @@ static func act(d: Dictionary, kind: String, args: Dictionary, now: float) -> Di
 	if ready(e,now) and kind != "echo_return":
 		return bad
 	match kind:
+		"echo_cross":
+			if not Tide.finish(e,args): return bad
+			msg="雾渡第 %d 夜 · "%e.tide.route.size()+("船头" if args.pick=="boat" else "渡口")
+		"echo_wish":
+			if not e.has("tide") or e.tide.route.size()!=6 or pick not in ["boat","shore","ask"]: return bad
+			e.tide.wish=pick
+			msg="渡口约定 · "+{"boat":"先照船头","shore":"先照渡口","ask":"每次都问我"}[pick]
+		"echo_wind":
+			if args.get("score") not in range(16): return bad
+			e.wind=maxi(int(e.get("wind",0)),args.score)
+			msg="风中追光 · 连续接住 %d 颗"%args.score
 		"echo_song":
 			if e.secrets.size()!=3 or e.get("song",false): return bad
 			e.song=true

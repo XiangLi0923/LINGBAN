@@ -1,3 +1,8 @@
+# 灵伴 0.10 · 雾渡
+Windows 单机版。解压 builds/release/Lingban-Windows-0.10.zip 后双击 Lingban.exe。进屋点左上角「雾渡」。第一次进入也可以带回旧版伙伴。
+![雾渡](docs/tide/lake3.png)
+玩法见 PLAY.txt。Godot 4.7.2 驱动关卡，C# 启动器管理存档位置。来源、局限和自检见 [本次验收](reports/雾渡验收-2026-12-13.md)。下方保留前版记录。
+
 # 灵伴 · 萤火来信 0.9
 Windows 单机试玩版。和一只围着红围巾的小灵伴住进浮岛，把三段风景带回家，弹出一首歌。
 
