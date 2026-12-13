@@ -1,0 +1,72 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 617.71 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+
+LINGBAN ISLAND READY 0.11.0 places=5
+PASS local without letter
+PASS focus suggest
+PASS quiet-preview
+PASS focus accept
+PASS focus post2
+PASS focus left
+PASS focus confirm
+PASS focus pick
+PASS focus chime
+PASS cancel switch
+PASS focus post0
+PASS focus left
+PASS focus confirm
+PASS focus post1
+PASS focus right
+PASS focus confirm
+PASS quiet-placed
+PASS focus test
+PASS focus post2
+PASS order
+PASS focus post0
+PASS focus post1
+PASS focus post2
+PASS focus light
+PASS focus returnhome
+PASS focus port
+PASS quiet-home
+PASS focus port
+PASS focus flip
+PASS quiet-visit
+PASS revisited quiet
+PASS focus remove
+PASS focus redo
+PASS focus chime
+PASS chime-preview
+PASS focus accept
+PASS focus post2
+PASS focus left
+PASS focus left
+PASS focus confirm
+PASS focus pick
+PASS focus quiet
+PASS cancel switch
+PASS focus post0
+PASS focus left
+PASS focus confirm
+PASS focus post1
+PASS focus left
+PASS focus right
+PASS focus left
+PASS focus confirm
+PASS chime-placed
+PASS focus test
+PASS focus post2
+PASS order
+PASS focus post0
+PASS focus post1
+PASS focus post2
+PASS focus light
+PASS focus returnhome
+PASS focus port
+PASS chime-home
+PASS focus port
+PASS focus flip
+PASS chime-visit
+PASS revisited chime
+PASS events
+PIER FAILURES 0

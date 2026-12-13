@@ -1,0 +1,9 @@
+import subprocess,sys
+from status import *
+folder=root/'B/lingban-harbor/灵伴存档'
+files=lambda:{p.name:digest(p) for p in folder.glob('*.json')}
+before=files()
+subprocess.run([sys.executable,'-X','utf8','qa/window.py','B','1068,51']+['!72','+0.19','!27','+0.15']*20+['!72','+0.65','patrol-1','+0.8','patrol-2','!27'],check=True)
+print("UNCHANGED",files()==before)
+assert files()==before
+status('B')

@@ -1,0 +1,14 @@
+from status import *
+import sys,subprocess
+def play(k,keys,tag):
+ args=[]
+ for n in keys:
+  if type(n)==int: args+=['!39']*n+['!13']
+  else: args.append(n)
+ subprocess.run([sys.executable,'-X','utf8','qa/window.py',k]+args,check=True)
+ x=status(k)
+ print(x['harbor']['phase'],tag,flush=True)
+ assert x['harbor']['phase']==tag
+play("new",['!72',2,6,3,2,4,2,3,5,2,4,4,2,6,2,3,4,3,3,'!72','!72','K-quiet'],'revisited')
+play("new",['!72',4,3,5,3,2,4,2,3,4,5,4,2,4,4,4,2,6,2,3,4,3,3,'!72','!72','K-chime'],'revisited')
+assert status("new")["harbor"]["last_route"]=="chime"

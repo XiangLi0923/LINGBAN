@@ -1,0 +1,31 @@
+import pathlib,zipfile,shutil,hashlib,json
+root=pathlib.Path('qa')
+source=root/'before/lingban-island/灵伴存档'
+def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
+def status(test):
+ d=root/test/('lingban-island' if test in ['rollback','before'] else 'lingban-harbor')/'灵伴存档'
+ rows=[]
+ for f in d.glob('*.json'):
+  row=json.loads(f.read_text('utf8'))
+  assert hashlib.sha256(row['payload'].encode()).hexdigest()==row['sha256']
+  rows.append((row['sequence'],json.loads(row['payload'])))
+ seq,x=max(rows)
+ h=x.get('harbor',{})
+ print(test,seq,x['version'],x['echo']['phase'],x['echo']['letter'],str(x['square']['home']==orig),h.get('phase'),h.get('route'),h.get('marks'),h.get('picker'),h.get('last_route'),len(h.get('events',[])))
+ return x
+orig=json.loads(max((json.loads(f.read_text('utf8')) for f in source.glob('*.json')),key=lambda row:row['sequence'])['payload'])['square']['home']
+if __name__=='__main__':
+ import sys
+ if len(sys.argv)>1:
+  for k in sys.argv[1:]: status(k)
+ else:
+  for k in ['A','B','new','smoke','rollback']:
+   z=pathlib.Path('../lingban-tide/builds/release/Lingban-Windows-0.10.zip') if k=='rollback' else next(pathlib.Path('builds/verified').glob('*.zip'))
+   assert not (root/k).exists()
+   with zipfile.ZipFile(z) as f:
+    assert not f.testzip()
+    f.extractall(root/k)
+   if k in ['A','B','rollback']:
+    shutil.copytree(source,next((root/k).iterdir())/'灵伴存档')
+    status(k)
+  (root/'old-hash.json').write_text(json.dumps({f.name:digest(f) for f in source.iterdir()}))

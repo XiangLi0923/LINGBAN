@@ -1,0 +1,56 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 617.71 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+
+LINGBAN TITLE READY 0.11.0 art=3
+PASS render title
+PASS render create
+LAYOUT create (1236.0, 619.0) [P: (32.0, 96.0), S: (22.0, 44.0)] (367.0, 589.0)
+PASS create and select
+PASS render home
+LAYOUT home (1236.0, 627.0) [P: (765.0, 634.0), S: (70.0, 44.0)] (367.0, 597.0)
+PASS on-screen action home
+PASS touch from guide
+PASS render chase
+LAYOUT chase (1236.0, 627.0) [P: (749.0, 634.0), S: (86.0, 44.0)] (367.0, 597.0)
+PASS on-screen action chase
+PASS play
+PASS garden
+PASS seed to sprout
+PASS render garden
+LAYOUT garden (1236.0, 618.0) [P: (749.0, 625.0), S: (86.0, 44.0)] (367.0, 588.0)
+PASS on-screen action garden
+PASS water and flower
+PASS render wish
+LAYOUT wish (1236.0, 618.0) [P: (749.0, 625.0), S: (86.0, 44.0)] (367.0, 588.0)
+PASS on-screen action wish
+PASS render proposal
+LAYOUT proposal (1236.0, 618.0) [P: (749.0, 625.0), S: (86.0, 44.0)] (367.0, 588.0)
+PASS on-screen action proposal
+PASS approve
+PASS return
+PASS read
+PASS meet
+PASS render workshop
+LAYOUT workshop (1236.0, 627.0) [P: (749.0, 634.0), S: (86.0, 44.0)] (367.0, 597.0)
+PASS on-screen action workshop
+PASS render square
+LAYOUT square (1236.0, 627.0) [P: (749.0, 634.0), S: (86.0, 44.0)] (367.0, 597.0)
+PASS on-screen action square
+PASS home lamp
+PASS render window
+LAYOUT window (1236.0, 627.0) [P: (749.0, 634.0), S: (86.0, 44.0)] (367.0, 597.0)
+PASS on-screen action window
+PASS render sky
+LAYOUT sky (1236.0, 627.0) [P: (749.0, 634.0), S: (86.0, 44.0)] (367.0, 597.0)
+PASS on-screen action sky
+PASS map plays actual discovery
+PASS render letter
+LAYOUT letter (1236.0, 627.0) [P: (749.0, 634.0), S: (86.0, 44.0)] (367.0, 597.0)
+PASS on-screen action letter
+PASS local letter decorates window
+PASS real persisted lamp and echo
+PASS render journal
+LAYOUT journal (1236.0, 627.0) [P: (733.0, 634.0), S: (102.0, 44.0)] (367.0, 597.0)
+PASS on-screen action journal
+PASS epilogue
+CHAPTER FAILURES 0

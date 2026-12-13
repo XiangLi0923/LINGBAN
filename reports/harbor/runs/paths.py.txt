@@ -1,0 +1,38 @@
+from status import *
+import subprocess,sys
+def go(k,events,phase,marks,seq):
+ print('run',k,events,flush=True)
+ subprocess.run([sys.executable,'-X','utf8','qa/window.py',k,*events.split()],check=True)
+ x=status(k)
+ h=x['harbor']
+ assert h['phase']==phase and h['marks']==marks and h['lamp_id']==orig
+ if k=='A' and marks==1:
+  assert h['picker']=='player' and h['last_route']=='quiet' and h['events'][0]['picker']=='companion'
+ else: assert h['picker']==('companion' if k=='A' else 'player')
+ assert x['echo']['phase']=='declined' and not x['echo']['letter'] and x['square']['home']==orig
+ assert len(h['events'])==seq
+def branch(k,stage):
+ quiet=k=='A'
+ near="328,435"
+ bend="636,311"
+ far="938,200"
+ left="462,730"
+ right="769,730"
+ ok="1091,730"
+ port="807,494" if quiet else "!72"
+ if stage==1:
+  ev="969,51 1068,51 "+port+" "+k+"-invite 781,636 "+("901,730" if quiet else "621,730")+" "+k+"-preview 781,730 "+far+" "+left+(" " if quiet else " "+left+" ")+ok+" "+k+"-partial"
+  go(k,ev,"working",4,0)
+ if stage==2:
+  ev=port+" "+k+"-resume "+near+" "+left+" "+ok+" "+bend+" "+(right if quiet else left+" "+right+" "+left)+" "+ok+" 801,730 "+far+" "+near+" "+bend+" "+far+" "+k+"-walk 801,730 "+k+"-lit"
+  go(k,ev,"lit",7,1)
+ if stage==3:
+  go(k,k+"-window "+port+" "+k+"-home","home",7,1)
+ if stage==4:
+  go(k,port+" "+k+"-return 640,730 "+k+"-visit 334,730 "+k+"-log","revisited",7,1)
+ if stage==5:
+  go(k,port+" 946,730 804,730 621,730 781,730 "+near+" "+left+" "+ok+" "+k+"-redo","working",1,1)
+ if stage==6:
+  go(k,k+"-old "+port+" "+k+"-kept","working",1,1)
+for task in sys.argv[1:]:
+ for n in task[1:]: branch(task[0],int(n))

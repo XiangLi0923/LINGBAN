@@ -1,3 +1,17 @@
+# 灵伴 0.11 · 雾灯码头
+
+Windows 内部试玩版。和灵伴借窗边的一盏灯，给居民留出一条静光或风响的夜路。离线可玩，旧版内容保留。
+
+1. 本机双击 [Lingban.exe](builds/verified/lingban-harbor/Lingban.exe)。移动时请完整解压 [试玩包](builds/verified/Lingban-Windows-0.11-internal.zip) 到新目录。程序与存档均不入 Git。
+2. 小屋点灯钩，到广场找小灰合灯，带回后点窗沿纸条或按 H。已有挂灯可直接看纸条。拒绝远行不影响这一章。
+3. 选路线、布三桩、试走、确认点亮。回家看窗，再去码头。旧档导入和回退见 [试玩说明](PLAY.txt)。
+
+Godot 4.7.2 负责游戏，C# 启动器让每份游戏各用自己的存档。[实测与局限](reports/harbor/验收.md) · [同场景对照](reports/harbor/对照.html) · [开源取舍](reports/harbor/开源取舍.md) · [包与素材台账](reports/harbor/manifest.md)。依据为 2026-12-13 至 14 日的委托资料、项目文件、上游源码和本机运行记录，均为 A 级一手来源。未完成独立试玩和外发许可核验。过程见工作日志和 reports。
+
+---
+
+以下为历史版本记录，启动目录以文首为准。
+
 # 灵伴 0.10 · 雾渡
 Windows 单机版。解压 builds/release/Lingban-Windows-0.10.zip 后双击 Lingban.exe。进屋点左上角「雾渡」。第一次进入也可以带回旧版伙伴。
 ![雾渡](docs/tide/lake3.png)

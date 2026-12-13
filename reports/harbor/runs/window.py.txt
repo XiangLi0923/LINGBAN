@@ -1,0 +1,62 @@
+import ctypes as c,sys,subprocess,time,pathlib,os
+from ctypes import wintypes as w
+from PIL import ImageGrab
+u=c.windll.user32
+u.SetProcessDPIAware()
+root=pathlib.Path(__file__).resolve().parent
+folder=root/sys.argv[1]/('lingban-island' if sys.argv[1] in ['before','rollback'] else 'lingban-harbor')
+env=os.environ.copy()
+env['APPDATA']=env['LOCALAPPDATA']=str(root/'app')
+proc=subprocess.Popen([str(folder/'Lingban.exe')],cwd=folder,env=env)
+import psutil
+def window():
+ for child in psutil.Process(proc.pid).children():
+  if child.name()=='LingbanRuntime.exe':
+   found=[]
+   @c.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
+   def cb(hwnd,l):
+    pid=w.DWORD()
+    u.GetWindowThreadProcessId(hwnd,c.byref(pid))
+    if pid.value==child.pid and u.IsWindowVisible(hwnd): found.append(hwnd)
+    return True
+   u.EnumWindows(cb,0)
+   if found: return found[0]
+for j in range(60):
+ time.sleep(.2)
+ h=window()
+ if h: break
+assert h
+time.sleep(1.2)
+u.SetForegroundWindow(h)
+time.sleep(.45)
+r=w.RECT();u.GetClientRect(h,c.byref(r))
+p=w.POINT();u.ClientToScreen(h,c.byref(p))
+print(h,r.right,r.bottom,p.x,p.y)
+def check_focus():
+ for attempt in range(25):
+  if u.GetForegroundWindow()==h: return
+  time.sleep(.12)
+ raise RuntimeError("Game lost focus")
+def tap(x,y):
+ check_focus()
+ u.SetCursorPos(p.x+x,p.y+y);time.sleep(.09)
+ check_focus()
+ for i in [2,4]:
+  u.mouse_event(i,0,0,0,0);time.sleep(.065)
+ time.sleep(.17)
+def snap(name):
+ time.sleep(.5)
+ check_focus()
+ ImageGrab.grab((p.x,p.y,p.x+r.right,p.y+r.bottom)).save(root/(name+'.png'))
+try:
+ for item in sys.argv[2:]:
+  if ',' in item: tap(*map(int,item.split(',')))
+  elif item.startswith('+'): time.sleep(float(item[1:]))
+  elif item.startswith('!'):
+   check_focus()
+   for k in [0,2]: u.keybd_event(int(item[1:]),0,k,0);time.sleep(.07)
+  else: snap(item)
+finally:
+ u.PostMessageW(h,16,0,0)
+ proc.wait(10)
+ print('quit',proc.returncode)
