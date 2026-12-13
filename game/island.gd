@@ -13,6 +13,11 @@ var wind=false
 var streak=0
 var record=0
 var targets=[]
+var cursor=""
+var held=""
+var material_pick=""
+var suspended=false
+var pier=preload("res://harbor_view.gd").new()
 var host
 var duet=preload("res://duet.gd").new()
 var mint
@@ -36,6 +41,8 @@ var zones = {}
 var lines = ""
 var life = 0.0
 var wet = []
+var watering_time=0.0
+var calm_hits=0
 var sparks = []
 var round_id = -1
 var hits = 0
@@ -75,7 +82,9 @@ func setup(owner_node):
 	entry.max_length = 12
 	entry.add_theme_font_size_override("font_size",25)
 	entry.text = "小满"
-	entry.text_submitted.connect(func(_s): action("adopt"))
+	entry.text_submitted.connect(func(_s):
+		entry.release_focus()
+		cursor="adopt")
 	entry.hide()
 	back = host._button(host.ui.tab_home.get_parent(),"回浮岛",restore)
 	last_stage = d.garden.wild
@@ -118,7 +127,9 @@ func burst(p):
 		sparks.append([p+Vector2.from_angle(i*TAU/12)*68,Vector2.from_angle(i*TAU/12)*randf_range(70,165),.86])
 
 func _process(delta):
-	if not visible: return
+	if not visible or suspended: return
+	if held.begins_with("water"): watering_time+=delta
+	if panel=="dock": pier.tick(self,delta)
 	if panel=="duet": duet.update(delta,host.chimes)
 	if not host.world.still: t += delta
 	life -= delta
@@ -135,7 +146,7 @@ func _process(delta):
 		wet.clear()
 		if room=="garden":
 			burst(Vector2(785,531))
-			speak(["","种牌立好了。","点点水珠，给小苗浇水吧！","花苞鼓起来了！","闻到了吗？花开了！"][int(last_stage)])
+			speak(["","种牌立好了。","按住水珠，金圈满了再松手。","花苞鼓起来了！","闻到了吗？花开了！"][int(last_stage)])
 	if round_id>=0:
 		age += delta
 		var speed = (1.54-round_id*.046) if wind else 1.95 - round_id*.14
@@ -166,7 +177,39 @@ func _process(delta):
 	while not sparks.is_empty() and sparks[0][2]<=0: sparks.pop_front()
 	queue_redraw()
 
+func _notification(what):
+	if what==NOTIFICATION_APPLICATION_FOCUS_OUT:
+		held=""
+		carry=false
+		suspended=true
+	elif what==NOTIFICATION_APPLICATION_FOCUS_IN: suspended=false
+
 func _input(event):
+	if not visible or suspended or not event is InputEventKey or not event.pressed or event.echo: return
+	if entry.has_focus() and event.keycode==KEY_TAB:
+		entry.release_focus()
+	elif entry.has_focus() and event.keycode!=KEY_ESCAPE: return
+	if event.keycode==KEY_H and room=="home" and panel=="" and round_id<0 and d.created and d.square.home!="":
+		action("port")
+		get_viewport().set_input_as_handled()
+		return
+	if event.keycode in [KEY_TAB,KEY_RIGHT,KEY_DOWN,KEY_LEFT,KEY_UP,KEY_ENTER,KEY_SPACE]:
+		get_viewport().set_input_as_handled()
+		if zones.is_empty(): return
+		var keys=zones.keys()
+		if event.keycode in [KEY_ENTER,KEY_SPACE]:
+			if cursor in keys:
+				var k=cursor
+				cursor=""
+				held=""
+				if k=="food":
+					if perform("feed",{"food":"果冻"}): burst(foot)
+				else: action(k)
+			else: cursor=keys[0]
+		else:
+			var reverse=event.shift_pressed or event.keycode in [KEY_LEFT,KEY_UP]
+			cursor=keys[posmod(keys.find(cursor)+(-1 if reverse else 1),keys.size())] if cursor in keys else keys[-1 if reverse else 0]
+		return
 	if visible and event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
 		round_id=-1
 		carry=false
@@ -174,7 +217,9 @@ func _input(event):
 
 func _gui_input(event):
 	if not (event is InputEventMouseMotion or event is InputEventMouseButton): return
+	if suspended: return
 	pointer=event.position
+	if held.begins_with("water") and (not zones.has(held) or not zones[held].has_point(pointer)): held=""
 	var key=""
 	for k in zones:
 		if zones[k].has_point(pointer): key=k
@@ -183,7 +228,16 @@ func _gui_input(event):
 		goal.x=clampf(pointer.x,232,1048)
 		goal.y=653
 	if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
+		cursor=""
 		if not event.pressed:
+			var before=held
+			held=""
+			if before.begins_with("water") and watering_time<.55:
+				speak("按住水珠，等金圈绕完再松手。")
+				return
+			if before!="" and before==key:
+				action(key)
+				return
 			if carry:
 				carry=false
 				if (pointer-foot+Vector2(0,104)).length()<132:
@@ -193,13 +247,50 @@ func _gui_input(event):
 				else: speak("把果冻拖到我嘴边吧。")
 			return
 		idle=0
-		if key!="": action(key)
+		if key=="food": action(key)
+		elif key!="":
+			held=key
+			watering_time=0
 		elif panel=="post": speak("再靠近一点，仔细看画里。")
 		elif panel=="" and round_id<0 and d.created:
 			goal=Vector2(clampf(pointer.x,352 if room=="home" else 180,967 if room=="home" else 695),clampf(pointer.y,606,685))
 			life=0
 
 func action(key):
+	zones.clear()
+	if panel=="dock" or key=="port":
+		pier.input(self,key)
+		queue_redraw()
+		return
+	if key=="play" and host.world.still:
+		panel="calm"
+		calm_hits=0
+		return
+	if key=="catch":
+		host.chimes.ring([392,440,523,587,659][calm_hits])
+		calm_hits+=1
+		if calm_hits==5:
+			panel=""
+			if perform("calm_game"): speak("慢慢点亮的五颗星，也有自己的歌。")
+		return
+	if key=="hook":
+		change("square")
+		return
+	if key=="soil":
+		action("plant")
+		return
+	if key=="resident":
+		action("friend")
+		return
+	if key=="take":
+		action("hang")
+		return
+	if key=="skyview":
+		host.journey.sky()
+		return
+	if key.begins_with("piece"):
+		material_pick=key.substr(5)
+		return
 	if panel=="ferry":
 		ferry.input(self,"leave" if key=="close" else key)
 		queue_redraw()
@@ -289,10 +380,11 @@ func action(key):
 				goal=Vector2(553,652)
 				life=0
 		"friend":
+			material_pick=""
 			if not e.met: perform("echo_meet")
 			if e.met: panel="friend"
 		"lamp":
-			if perform("square_resident",{"mode":"companion"}):
+			if perform("square_resident",{"mode":"companion" if material_pick=="" else "player","piece":material_pick}):
 				panel=""
 				burst(Vector2(800,475))
 				speak("一起点亮啦！带回去挂在窗边吧。")
@@ -389,7 +481,14 @@ func actor(p,i,sz,flip=false):
 	draw_set_transform(Vector2.ZERO)
 
 func _draw():
+	_paint()
+	if cursor in zones: draw_rect(zones[cursor].grow(3),Color("fff886"),false,4)
+
+func _paint():
 	if host==null: return
+	if panel=="dock":
+		pier.render(self)
+		return
 	if panel=="ferry":
 		ferry.render(self)
 		return
@@ -412,6 +511,10 @@ func _draw():
 	actor(foot-Vector2(0,lift),frame,(250 if not running else 224)+sin(t*2.7)*3,goal.x<foot.x)
 	if asleep: text("z  Z",foot.x+90,foot.y-184,28)
 	if round_id<0 and not (room=="garden" and foot.x>720): zones.pet=Rect2(foot.x-102,foot.y-221,204,226)
+	if host.game.newer:
+		zones.clear()
+		pill("",host.game.load_notice,640,715,879)
+		return
 	if not d.created:
 		pill("import","带回旧伙伴",1164,54,164)
 		pill("pet","点点我，带我回家",630,723,234,TEAL,PAPER,55)
@@ -461,6 +564,7 @@ func _draw():
 	if life>0 and panel=="" and not carry and round_id<0:
 		var width=clampf(lines.length()*19+44,160,495)
 		pill("",lines,clampf(foot.x,width*.5+10,1270-width*.5),foot.y-259,width,PAPER,INK,49)
+	if room=="home" and d.created and d.square.home!="" and round_id<0: pier.window(self)
 	if carry: icon(0,pointer,82)
 	if not host.world.still:
 		for s in sparks: glow(s[0],s[2]*9)
@@ -479,7 +583,12 @@ func objects():
 			art(Echo.ROUTES.find(e.pin),Rect2(201,385,114,114))
 			zones["card"+str(Echo.ROUTES.find(e.pin))]=Rect2(194,378,128,140)
 		if d.garden.round>0: gift(3,Vector2(370,467),78)
-		if d.square.home!="":
+		if d.square.home=="":
+			sprites.draw(self,24,Vector2(1074,311),127)
+			pill("hook","去广场取灯" if d.square.lamps.size() else "找小灰做灯",1060,346,170)
+			zones.hook=Rect2(971,192,186,181)
+		else:
+			zones.skyview=Rect2(1018,176,123,139)
 			draw_line(Vector2(1035,189),Vector2(1035,250),INK,6)
 			sprites.draw(self,20+int(t*3)%4,Vector2(1074,311),156)
 			pill("letter","阿澄来信" if e.letter=="" else "换窗饰",1068,348)
@@ -496,19 +605,26 @@ func objects():
 				if i not in wet:
 					zones["water"+str(i)]=Rect2(p.x-31,p.y-106,62,109)
 					var drop=p-Vector2(0,86+sin(t*3+i)*5)
+					if held=="water"+str(i):
+						draw_arc(drop,24,-PI/2,-PI/2+TAU*minf(1,watering_time/.55),36,GOLD,5,true)
 					draw_circle(drop,14,TEAL)
 					draw_circle(drop,11,Color("65ddea"))
 					draw_circle(drop-Vector2(3,4),4,Color.WHITE)
 				else: glow(p-Vector2(0,78),12)
 		if not d.garden.plan.is_empty(): pill("","照料中  %d 秒"%maxi(0,ceili(d.garden.plan.due-host._now())),830,420,192)
 		elif stage!=2: pill("plant",["种下野花","唤醒种子","","轻碰花苞","摘一朵带回家"][stage],830,435,186,TEAL)
+		if stage!=2 and d.garden.plan.is_empty(): zones.soil=Rect2(795,502,265,147)
 	else:
 		gift(5,Vector2(816,625),185)
+		if not host.journey.resident_done(): zones.resident=Rect2(737,455,170,169)
+		if d.square.lamps.size() and d.square.home!=d.square.lamps.back().id:
+			zones.take=Rect2(915,463,138,153)
+			sprites.draw(self,21,Vector2(983,597),151)
+			pill("hang","把灯带回去",970,377,171,TEAL)
 		if not host.journey.resident_done(): pill("friend","和小灰合灯" if e.met else "认识小灰",816,423,160,TEAL)
 		else:
 			sprites.draw(self,20+int(t*3)%4,Vector2(983,597),151)
-			if d.square.home=="": pill("hang","把灯带回去",917,414,173,TEAL)
-			else: pill("home","回家看灯",917,414)
+			if d.square.home==d.square.lamps.back().id: pill("home","回家看灯",917,414)
 
 func overlay():
 	zones.clear()
@@ -516,7 +632,16 @@ func overlay():
 	var route=Echo.ROUTES[choice]
 	var place=Echo.PLACE[route]
 	var busy=e.phase in ["flying","paused"]
-	if panel=="duet":
+	if panel=="calm":
+		pill("close","结束",1180,52)
+		text("依次点亮五颗星   ·   不计时",640,150,29,PAPER)
+		for i in 5:
+			var p=Vector2(218+211*i,383+sin(i*2)*87)
+			if i==calm_hits: zones.catch=Rect2(p-Vector2.ONE*65,Vector2.ONE*130)
+			if i<=calm_hits: glow(p,26)
+			draw_arc(p,48,0,TAU,48,GOLD if i<=calm_hits else PAPER,3,true)
+			text(str(i+1),p.x,p.y+74)
+	elif panel=="duet":
 		box(Rect2(169,99,942,610),PAPER,GOLD,24)
 		text("窗边合奏   ·   %d / 3"%duet.score,640,165,35,INK,550,true)
 		text(duet.message,640,232,21,TEAL,788)
@@ -599,8 +724,12 @@ func overlay():
 		elif panel=="friend":
 			text("小灰给你留了半盏灯",640,401,33,INK,503,true)
 			var material=e.core if e.core!="" else e.interest
-			text("我带%s，小灰出%s。一起点亮它吗？"%[host.Square.PIECES[material],"铜线" if material=="glass" else "星玻璃"],640,477,20,TEAL)
-			pill("lamp","一起点灯",640,579,211,TEAL)
+			if material_pick!="": material=material_pick
+			for i in 3:
+				var k=Echo.ROUTES[i]
+				pill("piece"+k,host.Square.PIECES[k],480+i*160,534,141,TEAL if material==k else WOOD)
+			text("我带%s，小灰出%s。一起点亮它吗？"%[host.Square.PIECES[material],host.Square.PIECES[host.Square.other_piece(material)]],640,477,20,TEAL)
+			pill("lamp","一起点灯",640,612,211,TEAL)
 		elif panel=="letter":
 			text("对岸的阿澄寄来一封信",640,394,32,INK,525,true)
 			text("我看见你们的灯了。下次起雾的时候，",640,461,20,INK)

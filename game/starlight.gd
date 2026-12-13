@@ -51,6 +51,9 @@ func play(i: int) -> void:
 		"远行  ·  " + Echo.FOUND.get(d.echo.core,"等哪天你愿意了，再把光借给我。"),
 		"灯材  ·  " + " 与 ".join(lamp.names) + "，" + Square.PIECES[lamp.pieces[0]] + "配上" + Square.PIECES[lamp.pieces[1]] + "。" if not lamp.is_empty() else "窗边还没有灯。"]
 	story.text = lines[i]
+	if i==4 and not d.harbor.events.is_empty() and d.harbor.events.back().visited:
+		story.text+="  码头留下了"+host.State.Harbor.LABEL[d.harbor.last_route]+"。"
+
 	host.chimes.ring(NOTES[i])
 	flash = 1
 
@@ -74,6 +77,8 @@ func _draw() -> void:
 		hills.append(size)
 		draw_colored_polygon(hills,Color("2c465c") if i==0 else Color("1c3547"))
 	if sky:
+		if not host.game.data.harbor.events.is_empty() and host.game.data.harbor.events.back().visited:
+			draw_line(points[0]*size,points[4]*size,Color("ffd389"),2,true)
 		for i in 4:
 			draw_dashed_line(points[i]*size,points[i+1]*size,Color("8ca5b0"),1,4)
 		for i in 5:

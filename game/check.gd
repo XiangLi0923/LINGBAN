@@ -199,7 +199,7 @@ func _check_v02_import() -> void:
 	var source = path.path_join("companion-1.json")
 	var hash = FileAccess.get_sha256(source)
 	var next = State.new()
-	require(next.import_previous(path) and next.data.version == 7 and next.data.garden.round == 0 and
+	require(next.import_previous(path) and next.data.version == 8 and next.data.garden.round == 0 and
 		next.data.name == "第二版的伙伴" and next.data.color == previous.data.color and
 		next.data.garden.intent.key == "wild", "a V0.2 companion retains its garden, color and confirmed memory")
 	require(Garden.advance(next.data, 40) and next.data.garden.wild == 1 and not Garden.advance(next.data, 40),
@@ -598,7 +598,7 @@ func _check_v03_import() -> void:
 	var file = folder.path_join("companion-1.json")
 	var digest = FileAccess.get_sha256(file)
 	var imported = State.new()
-	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 7 and
+	require(imported.import_previous(folder) and imported.data.name == "第三版的伙伴" and imported.data.version == 8 and
 		imported.data.garden.round == 2 and imported.data.garden.guest.visits == 0, "V0.3 migration preserves keepsakes and creates an unvisited resident state")
 	require(Garden.advance(imported.data, 24) and imported.data.garden.wild == 4 and not Garden.advance(imported.data, 24),
 		"an in-flight V0.3 action completes exactly once after migration")
@@ -812,7 +812,7 @@ func _check_v04_import() -> void:
 	var source = path.path_join("companion-1.json")
 	var digest = FileAccess.get_sha256(source)
 	var imported = State.new()
-	require(imported.import_previous(path) and imported.data.version == 7 and imported.data.garden.guest.waiting and
+	require(imported.import_previous(path) and imported.data.version == 8 and imported.data.garden.guest.waiting and
 		imported.data.garden.guest.leafnote and not imported.data.garden.wishes.leaf,
 		"V0.4 import preserves a waiting resident and does not pretend old garden objects are new home collections")
 	require(not Garden.wish(imported.data).is_empty() and imported.save_to(_fixture("v05-copy")) and
@@ -1012,7 +1012,7 @@ func _check_v05_import() -> void:
 		var source = folder.path_join("companion-1.json")
 		var digest = FileAccess.get_sha256(source)
 		var imported = State.new()
-		require(imported.import_previous(folder) and imported.data.version == 7 and imported.data.garden.wishes.leaf and
+		require(imported.import_previous(folder) and imported.data.version == 8 and imported.data.garden.wishes.leaf and
 			imported.data.garden.guest.stoneart, "V0.5 object ownership migrates without affecting existing play: " + str(pruned))
 		if pruned:
 			require(imported.data.garden.album.objects.is_empty() and "详细来历没有保留下来" in imported.local_reply("花笺怎么来的").reply and

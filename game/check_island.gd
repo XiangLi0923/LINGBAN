@@ -65,7 +65,15 @@ func run():
 		await tap("plant")
 		tick(5)
 	await snap("garden")
-	for i in 3: await tap("water"+str(i))
+	await tap("water0")
+	check(ui.wet.is_empty(),"short hold cancelled")
+	for i in 3:
+		await process_frame
+		await process_frame
+		var water_point=ui.zones["water"+str(i)].get_center()*ui.scale
+		mouse(water_point,true)
+		ui._process(.6)
+		mouse(water_point,false)
 	tick(5)
 	await tap("plant")
 	tick(5)

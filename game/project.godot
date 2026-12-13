@@ -1,9 +1,9 @@
 config_version=5
 
 [application]
-config/name="灵伴 0.10 · 雾渡"
+config/name="灵伴 0.11 · 雾灯码头"
 run/main_scene="res://main.tscn"
-config/version="0.10.0"
+config/version="0.11.0"
 
 [display]
 window/size/viewport_width=1280

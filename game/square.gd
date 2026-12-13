@@ -73,6 +73,9 @@ static func valid(value: Variant) -> bool:
 		ids.append(lamp.id)
 	return value.home.is_empty() or value.home in ids
 
+static func other_piece(piece):
+	return "gear" if piece=="glass" else "glass"
+
 static func act(data: Dictionary, kind: String, args: Dictionary) -> Dictionary:
 	var square: Dictionary = data.square
 	if square.id.is_empty():
@@ -102,7 +105,7 @@ static func act(data: Dictionary, kind: String, args: Dictionary) -> Dictionary:
 			for lamp in square.lamps:
 				if lamp.source == "resident":
 					return {"ok": false, "text": "和小灰的灯已经挂在广场了。"}
-			_append(square, card, {"from": {"name": "小灰"}, "piece": "gear" if piece == "glass" else "glass"}, "resident", {})
+			_append(square, card, {"from": {"name": "小灰"}, "piece":other_piece(piece)}, "resident", {})
 		"square_accept":
 			var incoming = decode(str(args.get("code", "")))
 			if incoming.is_empty() or incoming.from.id == square.id:

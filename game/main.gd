@@ -66,7 +66,7 @@ func _ready() -> void:
 		ui.island = preload("res://island.gd").new()
 		ui.root.add_child(ui.island)
 		ui.island.setup(self)
-		print("LINGBAN ISLAND READY ",ProjectSettings.get_setting("application/config/version"))
+		print("LINGBAN ISLAND READY ",ProjectSettings.get_setting("application/config/version")," places=",world.art.size()+int(FileAccess.file_exists("res://art/tide.png"))+int(FileAccess.file_exists("res://art/pier.png")))
 	elif "--opening" in OS.get_cmdline_user_args():
 		ui.margin.visible = false
 		preload("res://dusk.gd").new().setup(self)
@@ -74,7 +74,7 @@ func _ready() -> void:
 			print("LINGBAN TITLE READY ", ProjectSettings.get_setting("application/config/version"), " art=",world.art.size())
 
 func _preferences() -> void:
-	if qa_mode:
+	if qa_mode or game.newer:
 		return
 	var prefs = ConfigFile.new()
 	prefs.set_value("play","sound",chimes.enabled)
@@ -508,10 +508,21 @@ func _say(message: String) -> void:
 	if ui.has("sidebar") and view != "journal":
 		ui.sidebar.scroll_vertical = 0
 
+var saving=false
 func _act(kind: String, args: Dictionary = {}) -> bool:
+	if saving: return false
+	saving=true
+	var ok=_commit(kind,args)
+	saving=false
+	if ok and kind in ["harbor.light","harbor.choose","harbor.rework"]:
+		game.dock.enter("dock")
+	return ok
+
+func _commit(kind: String, args: Dictionary) -> bool:
 	var before = game.data.duplicate(true)
 	var answer = game.act(kind, args, _now())
 	if not answer.ok:
+		game.data=before
 		if not answer.text.is_empty():
 			_say(answer.text)
 		return false
@@ -705,7 +716,7 @@ func _refresh() -> void:
 	ui.home_caption.text = "点灵伴打个招呼；点窗边小物或花笺，回想它的来历。" if _has_memory_object() else "窗边的小屋  ·  点击灵伴，和它打个招呼。"
 	if not d.created:
 		ui.home_caption.text = "挑一抹颜色，看看它在暮色里的模样。"
-	ui.footer.text = "暮光浮岛 0.10   ·   本机存档"
+	ui.footer.text = "暮光浮岛 0.11   ·   本机存档"
 
 func _has_memory_object() -> bool:
 	for key in Garden.OBJECT_NAMES:
@@ -1159,7 +1170,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 0.1—0.9 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1—0.10 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -1175,7 +1186,7 @@ func _choose_legacy() -> void:
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
 	if not game.import_previous(folder):
-		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.9 的「灵伴存档」。")
+		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.10 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before
@@ -1210,6 +1221,7 @@ func _build_square(panel: VBoxContainer) -> void:
 	ui.square_code.editable = false
 	ui.square_code.placeholder_text = "邀请码或回信码"
 	panel.add_child(ui.square_code)
+	_line(panel,"来信码含昵称、岛屿编号、主题与灯材。只交给你信任的人。",14)
 	_button(panel, "复制来信码", func():
 		DisplayServer.clipboard_set(ui.square_code.text)
 		_say("已复制到本机剪贴板。是否交给朋友，由你决定。"), "square_copy")

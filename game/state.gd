@@ -9,13 +9,16 @@ const ROUTE_NAMES = {"garden": "花园观察", "workshop": "工坊尝试", "squa
 const Square = preload("res://square.gd")
 const Garden = preload("res://garden.gd")
 var data: Dictionary = fresh()
+const Harbor=preload("res://harbor.gd")
+var dock=Harbor.new()
 var sequence = 0
 var load_notice = ""
 var storage_prefix = "companion"
 var loaded_version = 0
+var newer=false
 
 func fresh() -> Dictionary:
-	return {"version": 7, "echo": Echo.fresh(), "created": false, "name": "小蓝", "color": "#8ac9db",
+	return {"version": 8, "harbor":Harbor.fresh(), "echo": Echo.fresh(), "created": false, "name": "小蓝", "color": "#8ac9db",
 		"care": 0, "games": 0, "visits": 0, "nature": 0, "craft": 0,
 		"style": "brief", "form": "base", "previous_form": "base", "evolved": false,
 		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1, "garden": Garden.fresh(), "square": Square.fresh()}
@@ -25,10 +28,18 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 		now = Time.get_unix_time_from_system()
 	if kind != "create" and not data.created:
 		return {"ok": false, "text": "先给灵伴一个名字吧。"}
+	if kind.begins_with("harbor."):
+		var candidate=data.duplicate(true)
+		if not dock.apply(candidate,kind,args) or not _valid(JSON.parse_string(JSON.stringify(candidate))):
+			return {"ok":false,"text":"这一步还没准备好，请重新靠近确认。"}
+		data.harbor=candidate.harbor
+		return {"ok":true,"text":""}
 	if kind.begins_with("echo_"):
 		return Echo.act(data,kind,args,now)
 	if kind.begins_with("square_"):
+		var prior=data.square.duplicate(true)
 		var result = Square.act(data, kind, args)
+		if not result.ok: data.square=prior
 		if result.ok and kind in ["square_resident","square_accept","square_home"]:
 			var lamp = data.square.lamps.back()
 			Echo.note(data.echo, ("挂回窗边" if kind == "square_home" else "广场点灯") + " · " + "与".join(lamp.names) + " ｜ " + Square.PIECES[lamp.pieces[0]] + " × " + Square.PIECES[lamp.pieces[1]])
@@ -57,6 +68,9 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 			if data.care == 0:
 				Echo.note(data.echo,"初次相处 · " + ("你摸了摸我的头。" if kind == "pet" else "你分给我第一口点心。"))
 			data.care = mini(int(data.care) + 1, 9999)
+		"calm_game":
+			data.games=mini(int(data.games)+1,9999)
+			Echo.note(data.echo,"慢慢点亮五颗星 · 没有计时。")
 		"game":
 			data.echo.best = maxi(int(data.echo.best),clampi(int(args.get("hits",0)),0,5))
 			if data.echo.first < 0:
@@ -236,6 +250,7 @@ func reply_about_garden(text: String) -> String:
 	return result + (" 还想起了你陪我浇水的那一小会儿。" if record.action == "bloom" else " 这件事留在花园手记里了。")
 
 func save_to(folder: String) -> bool:
+	if newer: return false
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
 		return false
 	var next_sequence = sequence + 1
@@ -259,7 +274,9 @@ func save_to(folder: String) -> bool:
 func load_from(folder: String, legacy_only: bool = false) -> bool:
 	if not DirAccess.dir_exists_absolute(folder):
 		return false
+	newer=false
 	var normal = _read_pair(folder, "companion", legacy_only)
+	if newer: return false
 	var best: Dictionary = normal.best
 	if best.is_empty():
 		var prefixes = []
@@ -272,6 +289,7 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 		prefixes.reverse()
 		for prefix in prefixes:
 			var recovery = _read_pair(folder, prefix, legacy_only)
+			if newer: return false
 			if not recovery.best.is_empty():
 				best = recovery.best
 				storage_prefix = prefix
@@ -307,7 +325,9 @@ func load_from(folder: String, legacy_only: bool = false) -> bool:
 	if not data.echo.has("cards"):
 		data.echo.cards = [] if data.echo.core == "" else [data.echo.core]
 	data.echo.merge({"pin":"","secrets":[],"best":maxi(0,int(data.echo.first))})
-	data.version = 7
+	if loaded_version<8: data.harbor=Harbor.fresh()
+	data.version = 8
+	dock.enter("outside")
 	if normal.damaged and load_notice.is_empty():
 		load_notice = "已从最近有效副本恢复进度。"
 	return true
@@ -325,7 +345,7 @@ func import_previous(folder: String) -> bool:
 	if data.created:
 		return false
 	var previous = get_script().new()
-	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3, 4, 5, 6, 7] or not previous.data.created:
+	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3, 4, 5, 6, 7, 8] or not previous.data.created:
 		return false
 	data = previous.data
 	return true
@@ -357,6 +377,10 @@ func _read_file(path: String, legacy_only: bool) -> Dictionary:
 	if envelope.get("sha256", "") != envelope.payload.sha256_text() or parser.parse(envelope.payload) != OK:
 		return {}
 	var candidate = parser.data
+	if candidate is Dictionary and typeof(candidate.get("version")) in [TYPE_FLOAT,TYPE_INT] and candidate.version>8:
+		newer=true
+		load_notice="存档来自更新版本。本目录已停止写入，请更新游戏或另选解压目录。"
+		return {}
 	if not _valid(candidate) or (legacy_only and int(candidate.version) != 1):
 		return {}
 	return {"sequence": int(envelope.sequence), "payload": candidate}
@@ -366,7 +390,7 @@ func _valid(value: Variant) -> bool:
 		return false
 	var defaults = fresh()
 	for key in defaults:
-		if key in ["garden", "square", "echo"]:
+		if key in ["garden", "square", "echo","harbor"]:
 			continue
 		if not value.has(key):
 			return false
@@ -377,7 +401,7 @@ func _valid(value: Variant) -> bool:
 				return false
 		elif expected != actual:
 			return false
-	if int(value.version) not in [1, 2, 3, 4, 5, 6, 7] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
+	if int(value.version) not in [1, 2, 3, 4, 5, 6, 7, 8] or float(value.version) != floorf(float(value.version)) or value.name.length() > 16 or value.form not in ["base", "leaf", "star"] or value.previous_form not in ["base", "leaf", "star"] or value.style not in ["brief", "detail"]:
 		return false
 	if int(value.version) >= 2 and not Garden.valid(value.get("garden"), int(value.version)):
 		return false
@@ -385,6 +409,7 @@ func _valid(value: Variant) -> bool:
 		return false
 	if value.has("square") and not Square.valid(value.square):
 		return false
+	if int(value.version)==8 and not Harbor.valid(value): return false
 	if value.events.size() > 30 or value.memories.size() > 20:
 		return false
 	for m in value.memories:
