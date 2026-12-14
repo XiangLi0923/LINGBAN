@@ -2,6 +2,8 @@ extends SceneTree
 
 func _initialize() -> void:
 	var output = ProjectSettings.globalize_path("res://../builds/release/lingban-harbor")
+	if OS.has_environment("LINGBAN_PACK"):
+		output = OS.get_environment("LINGBAN_PACK")
 	if "--staging" in OS.get_cmdline_user_args():
 		output = ProjectSettings.globalize_path("res://qa/staging-echo")
 	if FileAccess.file_exists(output.path_join("Lingban.pck")):
@@ -23,7 +25,7 @@ func _initialize() -> void:
 	error = packer.pck_start(output.path_join("Lingban.pck"))
 	if error == OK:
 		error = packer.add_file("project.binary", binary_settings)
-	for filename in ["harbor.gd","harbor_view.gd","art/pier.png","art/people.png","tide.gd","ferry.gd","art/tide.png","island.gd", "duet.gd", "art/mint.png", "art/atlas.png", "art/gifts.png", "main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
+	for filename in ["desktop_care.gd","harbor.gd","harbor_view.gd","art/pier.png","art/people.png","tide.gd","ferry.gd","art/tide.png","island.gd", "duet.gd", "art/mint.png", "art/atlas.png", "art/gifts.png", "main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
 			"starlight.gd", "echo.gd", "dusk.gd", "chimes.gd", "journey.gd", "sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
 			"art/square.webp", "art/sprites.png"]:
 		if FileAccess.get_file_as_bytes("res://"+filename).is_empty():

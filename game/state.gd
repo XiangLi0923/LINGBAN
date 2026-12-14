@@ -5,6 +5,7 @@ const Echo = preload("res://echo.gd")
 const TRIP_SECONDS = 30.0
 const MAX_OFFLINE_EVENTS = 3
 const MAX_OFFLINE_SECONDS = 86400.0
+const FULL_SECONDS = 300
 const ROUTE_NAMES = {"garden": "花园观察", "workshop": "工坊尝试", "square": "广场交换发现"}
 const Square = preload("res://square.gd")
 const Garden = preload("res://garden.gd")
@@ -26,7 +27,7 @@ func fresh() -> Dictionary:
 func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 	if now < 0:
 		now = Time.get_unix_time_from_system()
-	if kind != "create" and not data.created:
+	if kind != "create" and not data.created and not (args.get("desktop",false)==true and kind in ["feed","pet"]):
 		return {"ok": false, "text": "先给灵伴一个名字吧。"}
 	if kind.begins_with("harbor."):
 		var candidate=data.duplicate(true)
@@ -65,6 +66,9 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 		"pet", "feed":
 			if not data.trip.is_empty():
 				return {"ok": false, "text": "等我回到家，再一起玩吧。"}
+			if kind=="feed":
+				if full(now): return {"ok":false,"text":"已经饱啦，留着待会儿吃吧。"}
+				data.snack_at=now
 			if data.care == 0:
 				Echo.note(data.echo,"初次相处 · " + ("你摸了摸我的头。" if kind == "pet" else "你分给我第一口点心。"))
 			data.care = mini(int(data.care) + 1, 9999)
@@ -249,6 +253,16 @@ func reply_about_garden(text: String) -> String:
 		result += " " + str(record.reason)
 	return result + (" 还想起了你陪我浇水的那一小会儿。" if record.action == "bloom" else " 这件事留在花园手记里了。")
 
+func full(now:float) -> bool:
+	var elapsed=now-float(data.get("snack_at",-1000))
+	return elapsed>=0 and elapsed<FULL_SECONDS
+
+func snack_objection(now: float) -> String:
+	if not data.trip.is_empty(): return "等我回来再吃吧。"
+	if Garden.guest_here(data.garden,now): return "我还在陪小灰呢。"
+	if full(now): return "吃饱啦，先放一会儿。"
+	return ""
+
 func save_to(folder: String) -> bool:
 	if newer: return false
 	if DirAccess.make_dir_recursive_absolute(folder) != OK:
@@ -342,11 +356,16 @@ func import_legacy(folder: String) -> bool:
 	return true
 
 func import_previous(folder: String) -> bool:
-	if data.created:
+	if data.created or newer:
 		return false
 	var previous = get_script().new()
 	if not previous.load_from(folder) or previous.loaded_version not in [1, 2, 3, 4, 5, 6, 7, 8] or not previous.data.created:
 		return false
+	# The desk can be petted before the first visit. Keep those interactions exactly once.
+	if data.care>0:
+		previous.data.care=mini(9999,int(previous.data.care)+int(data.care))
+		if data.has("snack_at") and data.snack_at>previous.data.get("snack_at",0):
+			previous.data.snack_at=data.snack_at
 	data = previous.data
 	return true
 
@@ -387,6 +406,8 @@ func _read_file(path: String, legacy_only: bool) -> Dictionary:
 
 func _valid(value: Variant) -> bool:
 	if not value is Dictionary:
+		return false
+	if value.has("snack_at") and (typeof(value.snack_at) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(value.snack_at) or value.snack_at<0):
 		return false
 	var defaults = fresh()
 	for key in defaults:

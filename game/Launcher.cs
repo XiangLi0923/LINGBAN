@@ -27,6 +27,12 @@ internal static class Launcher
             }
             try
             {
+                if (args.Length == 0)
+                {
+                    DesktopPet.Run(folder);
+                    return;
+                }
+                if (args.Length != 1 || args[0] != "--smoke") return;
                 ProcessStartInfo start = new ProcessStartInfo();
                 start.FileName = Path.Combine(folder, "bin", "LingbanRuntime.exe");
                 start.Arguments = "--main-pack \"" + Path.Combine(folder, "Lingban.pck") + "\"";

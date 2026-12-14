@@ -49,6 +49,66 @@ var hits = 0
 var age = 0.0
 var star = Vector2.ZERO
 var carry = false
+var snack=-1.0
+var dish=Vector2.ZERO
+var seat=Vector2.ZERO
+var reject=""
+var food_kind="草莓果冻"
+
+func offer_snack(kind="草莓果冻"):
+	if snack>=0 or panel!="" or round_id>=0: return
+	food_kind=kind
+	snack=0
+	carry=false
+	held=""
+	jump=0
+	idle=0
+	goal=foot
+	var dx=1 if foot.x<650 else -1
+	dish=foot+Vector2(dx*224,-27)
+	seat=foot+Vector2(dx*162,0)
+	reject=host.game.snack_objection(host._now())
+	speak("好香，是刚烤的谷粒吗？" if kind=="谷物" else "咦？闻到草莓味了。")
+
+func pudding(at,width,grain=false):
+	draw_set_transform(at,0,Vector2.ONE*width/64.0)
+	if grain:
+		draw_circle(Vector2.ZERO,25,Color("914b29"))
+		draw_circle(Vector2.ZERO,22,Color("f2b751"))
+		for i in 9:
+			var p=Vector2.from_angle(i*2.4)*sqrt(i)*6
+			draw_line(p-Vector2(1,3),p+Vector2(2,3),Color("a04c25"),4)
+			draw_circle(p-Vector2(1,3),2.4,Color("fff0b3"))
+		draw_set_transform(Vector2.ZERO)
+		return
+	var shape=PackedVector2Array([Vector2(-19,-4),Vector2(19,-4),Vector2(25,17),Vector2(19,24),Vector2(-19,24),Vector2(-25,17),Vector2(-19,-4)])
+	draw_colored_polygon(shape,Color("ffcb73"))
+	draw_polyline(shape,Color("803927"),2,true)
+	box(Rect2(-19,-10,38,15),Color("e44839"),Color("8b3428"),7)
+	draw_circle(Vector2(0,-14),10,Color("912835"))
+	draw_circle(Vector2(0,-14),8,Color("f34446"))
+	draw_line(Vector2(-7,-24),Vector2(5,-21),Color("4d9650"),5)
+	for q in [Vector2(-4,-17),Vector2(3,-15),Vector2(-1,-11)]: draw_circle(q,1.45,Color("fff5c0"))
+	draw_line(Vector2(-14,7),Vector2(-15,16),Color("fff8dd"),4)
+	draw_set_transform(Vector2.ZERO)
+
+func snack_tick(dt):
+	if snack<0: return
+	var before=snack
+	snack+=dt
+	if snack>=.72: goal=seat
+	if before<1.5 and snack>=1.5:
+		if reject!="":
+			speak(reject)
+			snack=-1
+			return
+		speak("我自己拿！")
+	if before<2.2 and snack>=2.2: speak("啊呜……")
+	if snack>=3.85:
+		snack=-1
+		if perform("feed",{"food":food_kind}):
+			burst(foot-Vector2(0,121))
+			speak("吃饱啦！一起相处了 %d 次。"%int(d.care))
 var shown = false
 var last_stage = 0
 var back
@@ -128,6 +188,7 @@ func burst(p):
 
 func _process(delta):
 	if not visible or suspended: return
+	snack_tick(delta)
 	if held.begins_with("water"): watering_time+=delta
 	if panel=="dock": pier.tick(self,delta)
 	if panel=="duet": duet.update(delta,host.chimes)
@@ -135,7 +196,7 @@ func _process(delta):
 	life -= delta
 	jump = maxf(0,jump-delta)
 	idle += delta
-	if d.created and not e.seen and e.phase=="returned" and not shown and panel in ["","travel"] and round_id<0 and not carry:
+	if d.created and not e.seen and e.phase=="returned" and not shown and panel in ["","travel"] and round_id<0 and not carry and snack<0:
 		choice = Echo.ROUTES.find(e.core)
 		panel = "post"
 		shown = true
@@ -186,6 +247,12 @@ func _notification(what):
 
 func _input(event):
 	if not visible or suspended or not event is InputEventKey or not event.pressed or event.echo: return
+	if snack>=0:
+		if event.keycode==KEY_ESCAPE:
+			snack=-1
+			goal=foot
+			speak("留到下一次吧。")
+		return
 	if entry.has_focus() and event.keycode==KEY_TAB:
 		entry.release_focus()
 	elif entry.has_focus() and event.keycode!=KEY_ESCAPE: return
@@ -203,7 +270,7 @@ func _input(event):
 				cursor=""
 				held=""
 				if k=="food":
-					if perform("feed",{"food":"果冻"}): burst(foot)
+					offer_snack()
 				else: action(k)
 			else: cursor=keys[0]
 		else:
@@ -216,6 +283,7 @@ func _input(event):
 		action("close")
 
 func _gui_input(event):
+	if snack>=0: return
 	if not (event is InputEventMouseMotion or event is InputEventMouseButton): return
 	if suspended: return
 	pointer=event.position
@@ -240,11 +308,8 @@ func _gui_input(event):
 				return
 			if carry:
 				carry=false
-				if (pointer-foot+Vector2(0,104)).length()<132:
-					if perform("feed",{"food":"草莓果冻"}):
-						burst(pointer)
-						speak("酸酸甜甜！给你留了最上面的草莓。")
-				else: speak("把果冻拖到我嘴边吧。")
+				if key=="food" or (pointer-foot+Vector2(0,104)).length()<160: offer_snack()
+				else: speak("点一下果冻就可以啦。")
 			return
 		idle=0
 		if key=="food": action(key)
@@ -258,6 +323,9 @@ func _gui_input(event):
 
 func action(key):
 	zones.clear()
+	if key=="desktop":
+		get_tree().quit()
+		return
 	if panel=="dock" or key=="port":
 		pier.input(self,key)
 		queue_redraw()
@@ -332,7 +400,7 @@ func action(key):
 				entry.hide()
 				panel=""
 				burst(foot-Vector2(0,124))
-				speak("我叫%s！拖一口果冻给我嘛。"%d.name)
+				speak("我叫%s！想尝尝草莓果冻。"%d.name)
 		"home","garden","square": change(key)
 		"food": carry=true
 		"play","wind":
@@ -508,7 +576,15 @@ func _paint():
 	draw_set_transform(foot,0,Vector2(1,.21))
 	for i in 4: draw_circle(Vector2.ZERO,92-i*9,Color("31112a36"))
 	draw_set_transform(Vector2.ZERO)
+	if snack>=2.2 and not host.world.still: lift=absf(sin(snack*10))*7
 	actor(foot-Vector2(0,lift),frame,(250 if not running else 224)+sin(t*2.7)*3,goal.x<foot.x)
+	if snack>=0:
+		var bite=clampf((snack-2.18)/1.67,0,1)
+		var grab=smoothstep(1.48,2.2,snack)
+		var p=dish.lerp(foot-Vector2(-11,96+lift+13*bite),grab)
+		pudding(p,(75-16*grab)*(1-bite),food_kind=="谷物")
+		if bite>0:
+			for side in [-1,1]: draw_circle(p+Vector2(side*18,16),10,Color("f9e4bf"))
 	if asleep: text("z  Z",foot.x+90,foot.y-184,28)
 	if round_id<0 and not (room=="garden" and foot.x>720): zones.pet=Rect2(foot.x-102,foot.y-221,204,226)
 	if host.game.newer:
@@ -517,6 +593,7 @@ func _paint():
 		return
 	if not d.created:
 		pill("import","带回旧伙伴",1164,54,164)
+		if panel=="" and OS.get_environment("LINGBAN_HOUSE")=="1": pill("desktop","回桌面  F10",125,54,166)
 		pill("pet","点点我，带我回家",630,723,234,TEAL,PAPER,55)
 		draw_string_outline(title,Vector2(57,183),"灵 伴",HORIZONTAL_ALIGNMENT_CENTER,298,77,8,INK)
 		text("灵 伴",206,156,77,PAPER,298,true)
@@ -547,7 +624,10 @@ func _paint():
 		pill("motion","静景" if host.world.still else "动态",1068,51,88)
 		pill("old","更多玩法",1190,51,128)
 		var keys=["food","play","garden","square","book","home"]
-		var labels=["拖动喂食","接星星","花园","广场","图册","小屋"]
+		var labels=["吃饱了" if host.game.full(host._now()) else "喂果冻","接星星","花园","广场","图册","小屋"]
+		if room=="home":
+			pill("","相处  %d"%int(d.care),571,51,133)
+			if panel=="" and OS.get_environment("LINGBAN_HOUSE")=="1": pill("desktop","回桌面  F10",777,51,166)
 		box(Rect2(350,697,580,95),WOOD,Color("c3955f"),28)
 		for i in 6:
 			var x=410+i*92
@@ -565,7 +645,7 @@ func _paint():
 		var width=clampf(lines.length()*19+44,160,495)
 		pill("",lines,clampf(foot.x,width*.5+10,1270-width*.5),foot.y-259,width,PAPER,INK,49)
 	if room=="home" and d.created and d.square.home!="" and round_id<0: pier.window(self)
-	if carry: icon(0,pointer,82)
+	if carry: pudding(pointer,55)
 	if not host.world.still:
 		for s in sparks: glow(s[0],s[2]*9)
 	if panel!="": overlay()

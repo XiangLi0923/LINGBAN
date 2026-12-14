@@ -1,0 +1,370 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Drawing;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using System.Text;
+using System.Threading.Tasks;
+using System.Runtime.InteropServices;
+using System.Collections.Generic;
+using Map=System.Collections.Generic.Dictionary<string,object>;
+
+internal sealed class DesktopPet : Layer
+{
+    readonly string root,folder,prefs;
+    readonly NotifyIcon tray=new NotifyIcon();
+    readonly Icon trayIcon;
+    readonly ContextMenuStrip menu=new ContextMenuStrip();
+    readonly Timer tick=new Timer{Interval=55};
+    readonly Portrait art=new Portrait();
+    readonly Stopwatch watch=Stopwatch.StartNew();
+    readonly WorkCard card;
+    readonly ToolStripMenuItem showItem,pinItem,feedItem,backItem,slowItem;
+    Process house;
+    bool down,drag,busy,slow,closing,quitting,openAfter;
+    bool pending;
+    Point press,anchor,previousClick;
+    double clickTime,last,seen=-60,treat=-1,delight=-20,expire,drop=-10;
+    string block="",phrase="";
+    long until;
+    double rest,focusEnd,headingBack=-10;
+    internal int Care=-1;
+    internal Usage Quota=new Usage();
+    internal bool Reading;
+    public static void Run(string path)
+    {
+        EnableDpi();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        using(var pet=new DesktopPet(path))Application.Run(pet);
+    }
+    double Now{get{return watch.Elapsed.TotalSeconds;}}
+    internal static Point Clamp(Point p,Rectangle work)
+    {
+        p.X=Math.Max(work.Left+105,Math.Min(work.Right-105,p.X));
+        p.Y=Math.Max(work.Top+Portrait.Y,Math.Min(work.Bottom-10,p.Y));
+        return p;
+    }
+    Point Feet{get{return new Point(Left+Portrait.X,Top+Portrait.Y);} set{Location=new Point(value.X-Portrait.X,value.Y-Portrait.Y);}}
+    void Park(bool reset)
+    {
+        var work=Screen.PrimaryScreen.WorkingArea;
+        Point p=new Point(work.Right-116,work.Bottom-18);
+        if(!reset){
+            try{
+                var r=File.ReadAllLines(prefs);
+                int x,y;
+                if(r.Length>=4&&Int32.TryParse(r[0],out x)&&Int32.TryParse(r[1],out y)){
+                    p=new Point(x,y);
+                    TopMost=r[2]!="0";slow=r[3]=="1";
+                }
+            }catch{}
+        }
+        Feet=Clamp(p,Screen.FromPoint(p).WorkingArea);
+    }
+    void Remember()
+    {
+        try{
+            Directory.CreateDirectory(folder);
+            var path=prefs+".pending";
+            File.WriteAllLines(path,new[]{Feet.X.ToString(),Feet.Y.ToString(),TopMost?"1":"0",slow?"1":"0"});
+            if(File.Exists(prefs))File.Replace(path,prefs,null);else File.Move(path,prefs);
+        }catch{Say("位置没有写入，下次可能会复位。");}
+    }
+    ToolStripMenuItem Item(string text,Action f)
+    {
+        var item=new ToolStripMenuItem(text);
+        item.Click+=delegate{f();};menu.Items.Add(item);return item;
+    }
+    DesktopPet(string path)
+    {
+        root=path;folder=Path.Combine(root,"灵伴存档");prefs=Path.Combine(folder,"桌面位置.ini");
+        Text="灵伴 · 桌面";
+        Park(false);
+        trayIcon=art.IconImage();
+        card=new WorkCard(this,trayIcon);
+        tray.Icon=trayIcon;tray.Text="灵伴 · 右键看用量，双击进小屋";
+        tray.ContextMenuStrip=menu;tray.Visible=true;
+        tray.MouseDoubleClick+=delegate(object s,MouseEventArgs e){if(e.Button==MouseButtons.Left)Home();};
+        tray.MouseClick+=delegate(object s,MouseEventArgs e){if(e.Button==MouseButtons.Left && house==null)OpenCard();};
+        menu.Font=new Font("Microsoft YaHei UI",10);
+        Item("工作卡与用量",OpenCard);
+        feedItem=Item("喂草莓果冻",Eat);
+        backItem=Item("回到桌面",Return);
+        showItem=Item("暂时隐藏",Toggle);
+        pinItem=Item("始终在上层",Pin);
+        slowItem=Item("减少动态",Quiet);
+        Item("回到右下角",delegate{if(house==null){CancelSnack();Park(true);Remember();Show();PositionCard();}});
+        menu.Items.Add(new ToolStripSeparator());
+        Item("退出灵伴",ExitPet);
+        menu.Opening+=delegate{
+            showItem.Text=Visible?"暂时隐藏":"显示灵伴";
+            showItem.Enabled=house==null;
+            feedItem.Enabled=house==null&&!busy&&treat<0;
+            backItem.Enabled=house!=null;
+            pinItem.Checked=TopMost;slowItem.Checked=slow;
+        };
+        Shown+=delegate{RefreshCare("status");Frame();tick.Start();};
+        tick.Tick+=delegate{Frame();};
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged+=ScreensChanged;
+    }
+    void ScreensChanged(object sender,EventArgs args)
+    {
+        if(IsHandleCreated&&!closing)BeginInvoke(new Action(delegate{Feet=Clamp(Feet,Screen.FromPoint(Feet).WorkingArea);PositionCard();}));
+    }
+    internal void Pin(){TopMost=!TopMost;Remember();card.Invalidate();}
+    internal bool Slow{get{return slow;}}
+    internal void Quiet(){slow=!slow;Remember();card.Invalidate();}
+    internal void Toggle()
+    {
+        card.Hide();
+        if(house!=null){Return();return;}
+        if(Visible){CancelSnack();Hide();}else Show();
+    }
+    void OpenCard()
+    {
+        if(card.Visible){card.Hide();return;}
+        PositionCard();
+        card.Show();card.Activate();card.Invalidate();
+    }
+    void PositionCard()
+    {
+        var p=house==null&&Visible?Feet:Cursor.Position;
+        var area=Screen.FromPoint(p).WorkingArea;
+        int x=p.X-130-card.Width;
+        if(x<area.Left)x=p.X+130;
+        card.Location=new Point(Math.Max(area.Left,Math.Min(area.Right-card.Width,x)),Math.Max(area.Top,Math.Min(area.Bottom-card.Height,p.Y-card.Height)));
+    }
+    internal void Fetch(){
+        if(Reading)return;
+        Reading=true;card.Invalidate();
+        Task.Run(()=>Usage.Fetch()).ContinueWith(t=>{
+            if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{
+                Reading=false;
+                Quota=t.IsFaulted?new Usage{Status="请查看官方用量",Checked=DateTime.Now}:t.Result;
+                card.Invalidate();
+            }));
+        });
+    }
+    internal bool HasFocusClock{get{return focusEnd>0||rest>0;}}
+    internal string FocusText{
+        get{
+            double s=focusEnd>0?focusEnd-Now:rest;
+            if(s<=0)return "专注 25 分钟";
+            return (focusEnd>0?"暂停  ":"继续  ")+TimeSpan.FromSeconds(Math.Ceiling(s)).ToString(@"mm\:ss");
+        }
+    }
+    internal void FocusToggle(){
+        if(focusEnd>0){rest=Math.Max(0,focusEnd-Now);focusEnd=0;}
+        else{focusEnd=Now+(rest>0?rest:1500);rest=0;}
+        card.Invalidate();
+    }
+    internal void StopFocus(){focusEnd=rest=0;card.Invalidate();}
+    ProcessStartInfo StartInfo(string args)
+    {
+        var p=new ProcessStartInfo(Path.Combine(root,@"bin\LingbanRuntime.exe"),"--main-pack \""+Path.Combine(root,"Lingban.pck")+"\" "+args);
+        p.UseShellExecute=false;p.CreateNoWindow=true;p.WorkingDirectory=root;
+        p.EnvironmentVariables["LINGBAN_DATA_PATH"]=folder;
+        p.EnvironmentVariables["LINGBAN_LEGACY_PATH"]="";
+        return p;
+    }
+    Map StateCommand(string verb)
+    {
+        var start=StartInfo("--headless --script res://desktop_care.gd");
+        var nonce=Guid.NewGuid().ToString("N");
+        string reply=Path.Combine(folder,nonce+".reply");
+        start.EnvironmentVariables["LINGBAN_CARE"]=verb;
+        start.EnvironmentVariables["LINGBAN_REPLY"]=nonce;
+        try{
+            using(var process=Process.Start(start)){
+                if(!process.WaitForExit(15000)){
+                    if(!process.HasExited)process.Kill();
+                    process.WaitForExit();
+                    return null;
+                }
+                if(process.ExitCode!=0)return null;
+            }
+            return new JavaScriptSerializer().DeserializeObject(File.ReadAllText(reply,Encoding.UTF8)) as Map;
+        }catch{return null;}
+        finally{try{if(File.Exists(reply))File.Delete(reply);}catch{}}
+    }
+    void RefreshCare(string verb)
+    {
+        if(busy||house!=null)return;
+        busy=true;
+        Task.Run(()=>StateCommand(verb)).ContinueWith(t=>{
+            if(closing||!IsHandleCreated)return;
+            BeginInvoke(new Action(delegate{
+                busy=false;
+                var data=t.IsFaulted?null:t.Result;
+                if(data==null){Care=-1;Say("状态暂不可用，请检查存档目录。");}
+                else{
+                    Care=(bool)data["available"]?Convert.ToInt32(data["care"]):-1;until=Convert.ToInt64(data["until"]);block=(string)data["block"];
+                    art.Form=(string)data["form"];art.SetColor((string)data["fur"]);
+                    if(!(bool)data["ok"])Say((string)data["text"]);
+                    else if(verb!="status"){
+                        delight=Now;
+                        Say((verb=="feed"?"吃饱啦！":"再摸一下嘛。")+"  相处 "+Care+" 次");
+                    }
+                }
+                card.Invalidate();
+                if(quitting)ExitPet();else if(openAfter){openAfter=false;Home();}
+            }));
+        });
+    }
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    void Home()
+    {
+        if(house!=null){if(!house.HasExited)SetForegroundWindow(house.MainWindowHandle);return;}
+        CancelSnack();card.Hide();pending=false;
+        if(busy){openAfter=true;return;}
+        var area=Screen.FromPoint(Feet).WorkingArea;
+        double ratio=Math.Min(1,Math.Min((area.Width-42)/1280.0,(area.Height-86)/800.0));
+        int w=(int)(160*Math.Max(.35,ratio))*8,h=w*5/8;
+        var start=StartInfo("--resolution "+w+"x"+h+" --position "+(area.Left+(area.Width-w)/2)+","+(area.Top+(area.Height-h)/2));
+        start.EnvironmentVariables["LINGBAN_HOUSE"]="1";
+        try{house=Process.Start(start);Hide();tray.Text="灵伴 · 关闭小屋或按 F10 回到桌面";}
+        catch{house=null;Show();Say("小屋没有打开，请检查安装文件。");}
+    }
+    void Return()
+    {
+        if(house!=null&&!house.HasExited){
+            house.Refresh();
+            if(!house.CloseMainWindow())tray.ShowBalloonTip(2000,"灵伴","请在小屋按 F10 返回桌面。",ToolTipIcon.Info);
+        }
+    }
+    internal void ExitPet()
+    {
+        quitting=true;pending=false;CancelSnack();card.Hide();
+        if(house!=null){Return();return;}
+        if(!busy)Close();
+    }
+    void Say(string s){phrase=s;expire=Now+2.85;}
+    internal bool InHouse{get{return house!=null;}}
+    internal string FoodText{get{return Care<0?"再读状态":until>NowUnix()?"吃饱了  "+TimeSpan.FromSeconds(Math.Max(0,until-NowUnix())).ToString(@"mm\:ss"):"喂草莓果冻";}}
+    static long NowUnix(){return (long)(DateTime.UtcNow-new DateTime(1970,1,1)).TotalSeconds;}
+    int dir=1;
+    internal void Eat()
+    {
+        if(house!=null){Return();card.Hide();return;}
+        card.Hide();pending=false;
+        if(!Visible)Show();
+        if(treat>=0){CancelSnack();return;}
+        if(busy){Say("稍等一下，我正收好手记。");return;}
+        if(Care<0){RefreshCare("status");return;}
+        var area=Screen.FromPoint(Feet).WorkingArea;
+        dir=Feet.X>area.Right-177?-1:1;
+        treat=Now;expire=0;delight=-20;drop=-10;headingBack=-10;
+    }
+    internal bool Eating{get{return treat>=0;}}
+    void CancelSnack(){
+        if(treat<0)return;
+        treat=-1; Say("先收好，想吃再叫我。");
+    }
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        if(e.Button==MouseButtons.Right){pending=false;return;}
+        if(e.Button!=MouseButtons.Left)return;
+        down=true;drag=false;press=Cursor.Position;anchor=Location;Capture=true;
+    }
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        if(!down)return;
+        Point p=Cursor.Position;int dx=p.X-press.X,dy=p.Y-press.Y;
+        if(!drag&&Math.Abs(dx)<SystemInformation.DragSize.Width&&Math.Abs(dy)<SystemInformation.DragSize.Height)return;
+        if(!drag){CancelSnack();if(!card.Keep)card.Hide();pending=false;drag=true;}
+        Feet=Clamp(new Point(anchor.X+dx+Portrait.X,anchor.Y+dy+Portrait.Y),Screen.FromPoint(p).WorkingArea);
+        if(card.Visible)PositionCard();
+    }
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        if(e.Button==MouseButtons.Right){if(!drag)OpenCard();return;}
+        if(!down||e.Button!=MouseButtons.Left)return;
+        down=false;Capture=false;
+        if(drag){drag=false;pending=false;drop=Now;headingBack=-10;Remember();return;}
+        var p=Cursor.Position;
+        if(pending&&Now-clickTime<=SystemInformation.DoubleClickTime*.001 && Math.Abs(p.X-previousClick.X)<=SystemInformation.DoubleClickSize.Width && Math.Abs(p.Y-previousClick.Y)<=SystemInformation.DoubleClickSize.Height){
+            pending=false;Home();return;
+        }
+        pending=true;clickTime=Now;previousClick=p;
+    }
+    protected override void OnMouseCaptureChanged(EventArgs e){
+        base.OnMouseCaptureChanged(e);
+        if(down&&!Capture){down=drag=pending=false;Remember();}
+    }
+    void Frame()
+    {
+        double t=Now;
+        if(house!=null&&house.HasExited){
+            var code=house.ExitCode;house.Dispose();house=null;
+            if(quitting){Close();return;}
+            Show();tray.Text="灵伴 · 右键看用量，双击进小屋";
+            if(code!=0)Say("小屋意外关闭，请检查存档。");
+            RefreshCare("status");
+        }
+        if(focusEnd>0&&t>=focusEnd){
+            StopFocus();tray.ShowBalloonTip(3500,"灵伴","这一段专注结束了，抬头看看远处吧。",ToolTipIcon.Info);
+            Say("陪你忙完啦，歇一会儿吧。");delight=t;
+        }
+        if(until>0&&until<=NowUnix()){until=0;if(block.StartsWith("吃饱"))block="";}
+        if(card.Visible&&(int)t!=(int)last)card.Invalidate();
+        last=t;
+        if(house!=null||!Visible){tick.Interval=180;return;}
+        if(pending&&!down&&t-clickTime>SystemInformation.DoubleClickTime*.001){
+            pending=false;
+            if(treat>=0)CancelSnack();
+            else if(!busy){delight=t;RefreshCare("pet");}
+        }
+        Point mouse=Cursor.Position;
+        double dx=mouse.X-Feet.X,dy=mouse.Y-Feet.Y+104;
+        var distance=Math.Sqrt(dx*dx+dy*dy);
+        bool close=distance<245;
+        if(close)seen=t;
+        bool sleep=t-seen>5&&t%30>21;
+        art.Tick=t;art.Walk=art.Hop=art.Tilt=0;art.Bite=-1;art.Direction=1;
+        art.Breath=slow?0:Math.Sin(t*2.75)*.018;
+        art.LookX=close?Math.Tanh(dx/62):.48*Math.Sin(t*.93);
+        art.LookY=close?Math.Tanh(dy/75):0;
+        art.Blink=t%4.7<.16;
+        art.Curious=close&&distance>102&&!slow;
+        art.Heart=art.Dragged=false;
+        art.Frame=(!close&&focusEnd>0)?5:sleep?1:(!close&&t%30>13&&t%30<18?5:0);
+        if(close&&!slow){art.Tilt=art.LookX*5;art.Walk=art.LookX*8;art.Hop=distance<75?4:0;}
+        if(drag){
+            art.Frame=2;art.Dragged=true;art.Curious=false;art.Tilt=slow?0:Math.Sin(t*10)*9;art.Hop=10;
+        }else if(treat>=0){
+            double age=t-treat;
+            art.Curious=age<.7;art.Direction=dir;art.LookX=1;art.LookY=.8;art.Frame=0;
+            art.Bite=age;art.Blink=false;
+            double walk=Math.Min(1,Math.Max(0,(age-.69)/.89));
+            art.Walk=dir*76*walk;
+            if(age<.69){phrase="咦？草莓的味道！";art.Tilt=dir*8;}
+            else if(age<1.68){phrase="等我过来！";art.Frame=3+(int)(age*7)%2;art.Hop=slow?0:Math.Abs(Math.Sin(t*11))*10;}
+            else if(block!=""){treat=-1;headingBack=t;art.Frame=1;art.Bite=-1;Say(block);}
+            else if(age<2.42){phrase="接住啦。";art.Tilt=dir*9;}
+            else if(age<4.1){
+                phrase="啊呜……";art.Blink=true;art.Breath=slow?0:Math.Sin(t*16)*.022;
+            }else{
+                treat=-1;headingBack=t;art.Bite=-1;Say("最后一口……");RefreshCare("feed");
+            }
+        }else if(t-headingBack<.86){
+            var progress=(t-headingBack)/.86;
+            art.Walk=dir*76*(1-progress);art.Direction=-dir;art.Curious=false;
+            art.Frame=3+(int)(t*8)%2;art.Hop=slow?0:Math.Abs(Math.Sin(t*12))*9;
+        }else if(t-delight<1.7||t-drop<.45||pending){
+            art.Frame=2;art.Curious=false;art.Heart=t-delight<1.7||pending;
+            art.Hop=slow?0:Math.Abs(Math.Sin((t-Math.Max(drop,delight))*6))*16;
+        }
+        art.Words=(t<expire||treat>=0)?phrase:"";
+        tick.Interval=down||treat>=0||pending||t-delight<2?34:close?48:slow?230:96;
+        Draw(art);
+    }
+    protected override void OnFormClosed(FormClosedEventArgs e)
+    {
+        closing=true;
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=ScreensChanged;
+        tick.Stop();tick.Dispose();tray.Visible=false;tray.Dispose();menu.Dispose();card.Dispose();trayIcon.Dispose();art.Dispose();
+        base.OnFormClosed(e);
+    }
+}

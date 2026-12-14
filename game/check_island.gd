@@ -49,6 +49,8 @@ func run():
 	await tap("pet")
 	mouse(Vector2(410,735)*ui.scale,true)
 	mouse((ui.foot-Vector2(0,90))*ui.scale,false)
+	check(ui.d.care==1 and ui.snack>=0,"no early bite")
+	for i in 41: ui._process(.1)
 	check(ui.d.care==2,"feed and pet")
 	await tap("play")
 	for i in 5:

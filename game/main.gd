@@ -34,6 +34,11 @@ var watering_active = false
 var watering: Control
 var water_dialog: AcceptDialog
 
+func _input(event):
+	if OS.get_environment("LINGBAN_HOUSE")=="1" and event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F10:
+		get_viewport().set_input_as_handled()
+		get_tree().quit()
+
 func _ready() -> void:
 	qa_mode = "--qa" in OS.get_cmdline_user_args()
 	save_folder = OS.get_environment("LINGBAN_DATA_PATH")
@@ -351,8 +356,8 @@ func _build_home(panel: VBoxContainer) -> void:
 	_button(panel, "看看物件的来历", func(): _open_memory("objects"), "home_memory")
 	var care = _row(panel)
 	_button(care, "摸摸头", _touch_companion, "pet")
-	_button(care, "喂果冻", func(): _act("feed", {"food": "果冻"}), "feed")
-	_button(care, "喂谷物", func(): _act("feed", {"food": "谷物"}), "grain")
+	_button(care, "喂果冻", _offer_food.bind("草莓果冻"), "feed")
+	_button(care, "喂谷物", _offer_food.bind("谷物"), "grain")
 	var games = _row(panel)
 	_button(games, "一起追光球", _start_game, "game")
 	_button(games, "看看成长", _growth, "growth")
@@ -493,6 +498,13 @@ func _wish_decision(mode: String) -> void:
 
 func _toggle_collection(item: String) -> void:
 	_act("garden_display", {"item": item, "visible": not game.data.garden.wishes["show_" + item]})
+
+func _offer_food(food: String) -> void:
+	if ui.has("island"):
+		ui.island.restore()
+		ui.island.offer_snack(food)
+	else:
+		_act("feed", {"food":food})
 
 func _touch_companion() -> void:
 	if not game.data.created:
@@ -1170,7 +1182,7 @@ func _feedback() -> void:
 
 func _choose_legacy() -> void:
 	var picker = FileDialog.new()
-	picker.title = "选择 0.1—0.10 的「灵伴存档」文件夹"
+	picker.title = "选择 0.1—0.11 的「灵伴存档」文件夹"
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_DIR
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.theme = ui.root.theme
@@ -1186,7 +1198,7 @@ func _choose_legacy() -> void:
 func _import_legacy(folder: String) -> bool:
 	var before = game.data
 	if not game.import_previous(folder):
-		_say("这处没有找到可读取的旧版进度。请选择 0.1—0.10 的「灵伴存档」。")
+		_say("没有找到可读取的进度。请选择 0.1—0.11 的「灵伴存档」。")
 		return false
 	if not game.save_to(save_folder):
 		game.data = before
