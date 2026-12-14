@@ -1,0 +1,19 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+LINGBAN ISLAND READY 0.11.0 places=5
+PASS fur selection
+PASS adopt
+PASS no early bite
+PASS feed and pet
+PASS catch stars
+PASS short hold cancelled
+PASS bloom
+PASS own choice
+PASS paused
+PASS restart
+PASS single return
+PASS duet
+PASS all rewards saved
+PASS classic
+PASS restore
+ISLAND FAILURES 0

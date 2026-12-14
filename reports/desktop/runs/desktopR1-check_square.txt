@@ -1,0 +1,15 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS create isolated legacy V0.6 save
+PASS old save gains an empty square while preserving the companion
+PASS companion interest chooses leaf material
+PASS own invite is rejected
+PASS receiver contributes a different material
+PASS reply closes the matching invite
+PASS two saves agree on lamp identity and colors
+PASS replayed reply does not duplicate lamp
+PASS system resident is playable exactly once per world
+PASS place a completed lamp at home and save
+PASS home placement survives reopening
+PASS plaza is reachable through the main scene
+PASS switching from plaza to old journal remains usable

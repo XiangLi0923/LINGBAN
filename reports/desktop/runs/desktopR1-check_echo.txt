@@ -1,0 +1,27 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS uncreated blocked
+PASS creation choices
+PASS disagreement with cause
+PASS decline retains play
+PASS unknown destination blocked
+PASS single approval
+PASS duplicate blocked
+PASS pause persists
+PASS paused offline
+PASS resume remaining
+PASS revoke prevents return
+PASS correct interest
+PASS manual pick
+PASS early return blocked
+PASS offline once
+PASS idempotent return
+PASS core guides lamp
+PASS hang and persist
+PASS restart complete
+PASS acknowledge
+PASS invalid route rejected
+PASS bounded history
+PASS complement leaf
+PASS complement glass
+PASS complement gear

@@ -1,0 +1,392 @@
+import win32gui as g, win32con as w, win32api as api, win32process as wp,ctypes as c
+import sys,time,os,subprocess as sub,pathlib,zipfile,shutil,json,hashlib
+from PIL import ImageGrab
+import psutil
+c.windll.user32.SetThreadDpiAwarenessContext(c.c_void_p(-4))
+variant,run=sys.argv[1:3]
+out=pathlib.Path('qa','pet-'+run).resolve()
+out.mkdir()
+z=pathlib.Path('builds',variant,'Lingban-Desktop.zip')
+with zipfile.ZipFile(z) as archive:archive.extractall(out)
+folder=out/'lingban-harbor'
+save=folder/'灵伴存档'
+if 'legacy' in sys.argv:
+ shutil.copytree('qa/before/lingban-island/灵伴存档',save)
+if 'revisit' in sys.argv:
+ shutil.copytree('qa/B/lingban-harbor/灵伴存档',save)
+def state():
+ allrows=[]
+ for f in save.glob('*.json'):
+  if not f.name.startswith('companion-'):continue
+  d=json.loads(f.read_text('utf8'));assert hashlib.sha256(d['payload'].encode()).hexdigest()==d['sha256']
+  allrows.append((d['sequence'],json.loads(d['payload'])))
+ return max(allrows,default=(0,{'created':False,'care':0}))
+def pause(t):
+ end=time.monotonic()+t
+ while time.monotonic()<end:
+  g.PumpWaitingMessages();time.sleep(.009)
+screen=api.GetMonitorInfo(api.MonitorFromPoint((1,1),1))['Work']
+print('screen',screen,flush=True)
+events=[]
+def proc(h,m,a,b):
+ if m==w.WM_LBUTTONDOWN:
+  events.append((b&65535,b>>16))
+  if 'board' in sys.argv:g.InvalidateRect(h,None,False)
+ if m==w.WM_PAINT and 'board' in sys.argv:
+  dc,ps=g.BeginPaint(h)
+  for i in range(145):
+   frac=i/144
+   tone=(int(224+25*frac),int(238-5*frac),int(234-35*frac)) if events else (int(24+10*frac),int(43+39*frac),int(69+18*frac))
+   brush=g.CreateSolidBrush(api.RGB(*tone))
+   g.FillRect(dc,(0,5*i,1030,5*i+5),brush);g.DeleteObject(brush)
+  dots=g.CreateSolidBrush(api.RGB(*( (212,197,161) if events else (62,103,109) )))
+  for x in range(6,1030,28):
+   for y in range(2,720,28):g.FillRect(dc,(x,y,x+2,y+2),dots)
+  g.DeleteObject(dots);g.EndPaint(h,ps)
+  return 0
+ return g.DefWindowProc(h,m,a,b)
+wc=g.WNDCLASS();wc.lpszClassName='LingbanClickTest';wc.lpfnWndProc=proc;wc.hbrBackground=g.CreateSolidBrush(api.RGB(212,226,213))
+wc.hInstance=api.GetModuleHandle(None)
+atom=g.RegisterClass(wc)
+under=g.CreateWindowEx(0,atom,'Lingban Test Surface',w.WS_POPUP|w.WS_VISIBLE,screen[2]-1030,screen[3]-720,1030,720,0,0,wc.hInstance,None)
+try:g.SetForegroundWindow(under)
+except Exception:
+ for zorder in [w.HWND_TOPMOST,w.HWND_NOTOPMOST]:g.SetWindowPos(under,zorder,0,0,0,0,w.SWP_NOMOVE|w.SWP_NOSIZE|w.SWP_NOACTIVATE)
+def point(x,y):return screen[2]-x,screen[3]-y
+def move(p):api.SetCursorPos(p);pause(.075)
+move(point(974,659))
+def where(h):return wp.GetWindowThreadProcessId(h)[1] if h else 0
+def window(pid,cap=None):
+ found=[]
+ def check(h,_):
+  if where(h)==pid and g.IsWindowVisible(h) and (cap is None or g.GetWindowText(h)==cap):
+   l,t,r,b=g.GetWindowRect(h)
+   if r-l>100 and b-t>100:found.append(h)
+ g.EnumWindows(check,None)
+ return found[0] if found else None
+def wait(get,t=9):
+ end=time.monotonic()+t
+ while time.monotonic()<end:
+  v=get()
+  if v:return v
+  pause(.06)
+ raise TimeoutError(str(get))
+def boot():
+ global app,pet
+ env=os.environ.copy()
+ if 'offline' in sys.argv:
+  env['CODEX_HOME']=str(out/'guest')
+  (out/'guest').mkdir(exist_ok=True)
+  env.pop('OPENAI_API_KEY',None)
+  env.pop('CODEX_API_KEY',None)
+ app=sub.Popen([str(folder/'Lingban.exe')],cwd=folder,env=env)
+ pet=wait(lambda:window(app.pid,'灵伴 · 桌面'))
+ pause(1)
+ print('desktop',g.GetWindowRect(pet),flush=True)
+def mouse(p,flag=2):
+ move(p)
+ if flag!=4:
+  h=g.WindowFromPoint(p)
+  assert where(h) in (app.pid,os.getpid()) or where(h) in children(),('unsafe',p,where(h))
+ api.mouse_event(flag,0,0);pause(.035)
+def click(p,right=False):
+ mouse(p,8 if right else 2);api.mouse_event(16 if right else 4,0,0);pause(.08)
+def key(k):
+ assert where(g.GetForegroundWindow()) in children()+[app.pid,os.getpid()]
+ api.keybd_event(k,0,0,0);pause(.05);api.keybd_event(k,0,2,0);pause(.1)
+def children():return [p.pid for p in psutil.Process(app.pid).children()]
+def center():
+ l,t,_,_=g.GetWindowRect(pet)
+ return (l+184,t+162)
+def capture(name,box=None,win=None):
+ if box is None:
+  l,t,r,b=g.GetWindowRect(pet)
+  box=(max(0,l),max(0,t),min(r,screen[2]),min(b,screen[3]))
+ for x in range(box[0]+2,box[2]-2,48):
+  for y in range(box[1]+2,box[3]-2,48):
+   h=g.WindowFromPoint((x,y));assert h==under or where(h) in [app.pid,where(win) if win else -1],('obscured',x,y,where(h))
+ ImageGrab.grab(box,all_screens=True).save(out/(name+'.png'))
+def card():
+ move(center());pause(.3)
+ assert where(g.WindowFromPoint(center()))==app.pid,'expected visible pet'
+ click(center(),True)
+ h=wait(lambda:window(app.pid,'灵伴 · 工作卡'),3)
+ pause(.25)
+ return g.GetWindowRect(h)
+def on(rect,x,y):return rect[0]+x,rect[1]+y
+def quitapp():
+ r=card();click(on(r,324,450));wait(lambda:app.poll()!=None)
+ assert app.returncode==0
+def home():
+ p=center();click(p);click(p)
+ def game():
+  for i in children():
+   h=window(i)
+   if h:return h
+ h=wait(game)
+ pause(1.1)
+ try:g.SetForegroundWindow(h)
+ except Exception:pass
+ pause(.3)
+ l,t=g.ClientToScreen(h,(0,0));_,_,width,height=g.GetClientRect(h)
+ print('house size',width,height,flush=True)
+ assert abs(width/height-1.6)<.003
+ return h,(l,t,l+width,t+height)
+def home_tap(rect,x,y):
+ click(on(rect,int(x*(rect[2]-rect[0])/1280),int(y*(rect[3]-rect[1])/800)));pause(.25)
+def back():
+ key(121);wait(lambda:g.IsWindowVisible(pet));pause(.9)
+def tray():
+ if 'callback' in sys.argv:
+  move(point(802,601))
+  def notify(h,_):
+   if where(h)!=app.pid or g.IsWindowVisible(h) or h==pet:return
+   if g.GetClassName(h).startswith('WindowsForms10.Window.'):
+    g.PostMessage(h,2048,1,w.WM_RBUTTONUP)
+  g.EnumWindows(notify,None)
+  pause(.45)
+  return menu_rect()
+ def find(name):
+  pr=sub.run(['qa/trayloc.exe',name],capture_output=True,text=True,errors='replace')
+  print(name,pr.stderr,pr.stdout,flush=True)
+  if pr.returncode==0:return tuple(map(int,pr.stdout.split()))
+ def tap(p,right):
+  move(p)
+  assert psutil.Process(where(g.WindowFromPoint(p))).name().lower()=='explorer.exe'
+  api.mouse_event(8 if right else 2,0,0);pause(.07);api.mouse_event(16 if right else 4,0,0);pause(.44)
+ p=find('pet')
+ if not p:
+  more=wait(lambda:find('more'),6)
+  assert more,'no overflow'
+  tap(more,False)
+  pause(.8)
+  wins=[]
+  def overflow(h,_):
+   if g.IsWindowVisible(h) and 'overflow' in g.GetClassName(h).lower():wins.append(g.GetClassName(h))
+  g.EnumWindows(overflow,None);print(wins,flush=True)
+  p=wait(lambda:find('pet'),6)
+ assert p,'no pet'
+ print("verified tray locator",p,g.GetClassName(g.WindowFromPoint(p)),flush=True)
+ tap(p,True)
+ return menu_rect()
+def menu_rect():
+ def getmenu():
+  h=window(app.pid)
+  menus=[]
+  def enum(h,_):
+   if g.IsWindowVisible(h) and where(h)==app.pid and h!=pet:
+    l,t,r,b=g.GetWindowRect(h)
+    if b-t>130 and r-l>75 and g.GetWindowText(h)!='灵伴 · 工作卡':menus.append((l,t,r,b))
+  g.EnumWindows(enum,None)
+  return menus[0] if menus else None
+ def report(h,_):
+  if g.IsWindowVisible(h) and where(h)==app.pid:print('own',g.GetClassName(h),g.GetWindowRect(h),flush=True)
+ g.EnumWindows(report,None)
+ m=wait(getmenu,2)
+ print('tray menu',m,flush=True)
+ return m
+try:
+ boot()
+ if 'gesture' in sys.argv:
+  p=center()
+  r=card();click(on(r,72,95));pause(2.55)
+  held=(p[0]-76,p[1])
+  assert where(g.WindowFromPoint(held))==app.pid
+  mouse(held)
+  for i in range(1,6):move((held[0]-i*57,held[1]-i*34))
+  api.mouse_event(4,0,0)
+  pause(1.7)
+  assert g.IsWindowVisible(pet) and state()[0]==0 and center()!=p
+  print('drag interrupted chewing before commit, no home',flush=True)
+  pos=center();quitapp();boot()
+  assert center()==pos and state()[0]==0
+  print('relaunch after interruption OK',flush=True)
+  r=card();click(on(r,277,92));pause(.35);click(on(r,211,96));pause(.3);click(on(r,211,96));pause(.3);click(on(r,344,94));pause(.31)
+  capture('stop',r);click(on(r,305,451));wait(lambda:app.poll()!=None)
+  assert app.returncode==0
+  print('focus start pause resume stop OK',flush=True)
+  sys.exit(0)
+ if 'board' in sys.argv:
+  p=center()
+  crop=(p[0]-204,p[1]-202,p[0]+104,p[1]+104)
+  capture('dark',crop)
+  target=(p[0]-126,p[1]-96)
+  assert g.WindowFromPoint(target)==under
+  click(target);pause(.42)
+  assert len(events)==1 and state()[0]==0
+  capture('light',crop)
+  r=card();click(on(r,290,33));move(point(953,632));pause(.5)
+  capture('desktop',(r[0]-25,r[1]-23,screen[2]-2,screen[3]-1))
+  click(on(r,322,450));wait(lambda:app.poll()!=None)
+  assert app.returncode==0
+  print('two-tone underlay click-through and pinned card OK',flush=True)
+  sys.exit(0)
+ if 'revisit' in sys.argv:
+  n,old=state()
+  assert old['version']==8 and old['harbor']['phase']=='revisited'
+  h,r=home()
+  outer=g.GetWindowRect(h)
+  extra=(outer[2]-outer[0]-(r[2]-r[0]),outer[3]-outer[1]-(r[3]-r[1]))
+  g.SetWindowPos(h,0,240,116,990+extra[0],700+extra[1],w.SWP_NOZORDER)
+  pause(.55)
+  l,t=g.ClientToScreen(h,(0,0));_,_,width,height=g.GetClientRect(h)
+  print('resized house',width,height,flush=True)
+  assert width==990 and height==700
+  key(72);pause(.5)
+  capture('pier',(l,t,l+width,t+height),h)
+  g.PostMessage(h,w.WM_CLOSE,0,0)
+  wait(lambda:g.IsWindowVisible(pet));pause(.8)
+  assert state()==(n,old)
+  print('0.11 existing harbor + window close + no additional saves OK',flush=True)
+  quitapp();sys.exit(0)
+ if 'idle' in sys.argv:
+  capture('still')
+  pause(13);capture('star')
+  pause(8);capture('sleep')
+  assert state()[0]==0
+  print('idle no save',flush=True)
+  quitapp();sys.exit(0)
+ if 'offline' in sys.argv or 'quota' in sys.argv:
+  r=card();click(on(r,290,33));pause(.3)
+  click(point(953,632));pause(.36)
+  assert window(app.pid,'灵伴 · 工作卡'),'pin lost on deactivate'
+  capture('pinned',r)
+  click(on(r,295,160))
+  def meters():
+   h=window(app.pid,'灵伴 · 工作卡')
+   assert h
+   dc=g.GetDC(h)
+   try:
+    # Observe only the presence of progress tracks, never record signed-in numbers.
+    return sum(g.GetPixel(dc,180,y) in (api.RGB(57,102,95),api.RGB(255,215,141),api.RGB(255,148,110)) for y in (218,270))
+   finally:g.ReleaseDC(h,dc)
+  if 'quota' in sys.argv:
+   count=wait(meters,30)
+   print('official quota card populated, meters',count,flush=True)
+  else:
+   pause(12)
+   assert meters()==0
+   capture('guest',r)
+   print('empty profile no fake meters',flush=True)
+  click(on(r,322,450));wait(lambda:app.poll()!=None)
+  assert app.returncode==0 and state()[0]==0
+  print("pin + card exit OK",flush=True)
+  sys.exit(0)
+ if 'fur' in sys.argv:
+  h,r=home()
+  home_tap(r,630,725);home_tap(r,640,551);pause(1.15);home_tap(r,640,617);pause(.8)
+  assert state()[1]['created'] and state()[1]['color'].startswith('ddad8a')
+  back();pause(1)
+  move(point(926,651));capture('peach')
+  assert state()[1]['care']==0
+  quitapp();boot();pause(.6);capture('peach-reopen')
+  print('selected peach, returned and relaunched',flush=True)
+  quitapp()
+  sys.exit(0)
+ if 'tray' in sys.argv or 'callback' in sys.argv:
+  r=tray()
+  actionH=(r[3]-r[1]-10)/8
+  click(on(r,61,int(actionH*3.5)))
+  pause(.4);assert not g.IsWindowVisible(pet)
+  print('tray hide OK',flush=True)
+  r=tray()
+  click(on(r,61,int(actionH*3.5)))
+  pause(.45);assert g.IsWindowVisible(pet)
+  print('tray restore OK',flush=True)
+  h,q=home()
+  r=tray()
+  click(on(r,61,int(actionH*2.5)))
+  wait(lambda:g.IsWindowVisible(pet));pause(1)
+  print('tray back OK',flush=True)
+  r=tray();click((r[0]+72,r[3]-13));wait(lambda:app.poll()!=None)
+  print('tray exit',app.returncode,flush=True)
+  sys.exit(0)
+ if 'cancel' in sys.argv:
+  r=card();click(on(r,244,91));pause(1);capture('focus',r)
+  click(on(r,252,90));pause(.35);capture('paused',r)
+  click(on(r,79,92));pause(1.35)
+  quitapp();boot()
+  assert state()[0]==0
+  print('interrupted quit + restart OK',flush=True)
+  h,r=home()
+  home_tap(r,630,725);home_tap(r,640,617)
+  home_tap(r,410,735)
+  pause(1.85)
+  assert state()[1]['care']==0
+  pause(2.2);assert state()[1]['care']==1
+  home_tap(r,777,51);wait(lambda:g.IsWindowVisible(pet));pause(.85)
+  r=card();capture('reverse',r)
+  click(on(r,60,94));pause(2.15)
+  assert state()[1]['care']==1
+  print('in-house food + pill + desktop refusal OK',flush=True)
+  quitapp();sys.exit(0)
+ if 'legacy' in sys.argv:
+  n,old=state();assert n==5
+  h,r=home()
+  key(72);pause(.3)
+  capture('legacy-note',r,h)
+  back()
+  n,new=state()
+  assert new['version']==8 and new['harbor']['phase']=='invited' and new['square']==old['square'] and new['care']==old['care']
+  print('legacy OK',n,flush=True)
+  quitapp()
+  sys.exit(0)
+ p=center()
+ assert abs(p[0]-screen[2]+116)<4
+ capture('idle')
+ click((p[0]-125,p[1]-107))
+ assert events and len(events)==1
+ print('pass through',events,flush=True)
+ move((p[0]-145,p[1]))
+ pause(.3);capture('notice')
+ mouse(p)
+ for i in range(1,7):move((p[0]-50*i,p[1]-26*i))
+ capture('drag')
+ api.mouse_event(4,0,0)
+ pause(.72)
+ assert state()[0]==0 and g.IsWindowVisible(pet)
+ mark=center()
+ assert abs(mark[0]-p[0]+300)<3
+ print('drag no care',mark,flush=True)
+ click(mark);pause(1.25)
+ print('touch',state()[0],flush=True)
+ capture('touch')
+ assert state()[1]['care']==1
+ r=card()
+ print('card',r,flush=True)
+ capture('card',r)
+ if 'live' in sys.argv:
+  click(on(r,291,160));pause(12)
+  assert window(app.pid,'灵伴 · 工作卡')
+  print('live query finished, no screenshot of quota',flush=True)
+ click(on(r,88,95));pause(.27);capture('discover')
+ pause(.63);capture('approach')
+ pause(.73);capture('take')
+ pause(.65);capture('chew')
+ pause(2.5);capture('full')
+ print('care',state()[0],state()[1]['care'],flush=True)
+ assert state()[1]['care']==2
+ click(on(card(),96,99));pause(2);capture('refuse')
+ assert state()[0]==2
+ h,r=home();capture('adopt',r,h)
+ home_tap(r,630,725);home_tap(r,640,617);pause(.6)
+ print('adopted',state()[1]['created'],state()[1]['care'],flush=True)
+ assert state()[1]['created'] and state()[1]['care']==2
+ home_tap(r,638,554)
+ assert state()[1]['care']==3
+ back()
+ r=card();capture('sync',r)
+ click(on(r,324,450));wait(lambda:app.poll()!=None)
+ boot()
+ assert center()==mark and state()[1]['care']==3
+ print('resume',center(),flush=True)
+ quitapp()
+ print('OK',flush=True)
+finally:
+ if 'app' in globals() and app.poll()==None:
+  for pid in children():
+   win=window(pid)
+   if win:g.PostMessage(win,16,0,0)
+  if 'pet' in globals() and g.IsWindow(pet):g.PostMessage(pet,16,0,0)
+  pause(.6)
+ g.DestroyWindow(under)

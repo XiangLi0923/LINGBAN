@@ -1,0 +1,42 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS six seed
+PASS six migration
+PASS six occupied
+PASS six eligibility
+PASS six double load
+PASS none seed
+PASS none migration
+PASS none occupied
+PASS none eligibility
+PASS none double load
+PASS friend seed
+PASS friend migration
+PASS friend occupied
+PASS friend eligibility
+PASS retained reference and trim
+PASS friend double load
+PASS unhung seed
+PASS unhung migration
+PASS unhung occupied
+PASS unhung eligibility
+PASS unhung double load
+PASS pause seed
+PASS pause migration
+PASS pause occupied
+PASS pause eligibility
+PASS pause single return
+PASS pause double load
+PASS due seed
+PASS due migration
+PASS due occupied
+PASS due eligibility
+PASS due single return
+PASS due double load
+PASS canceled seed
+PASS canceled migration
+PASS canceled occupied
+PASS canceled eligibility
+PASS canceled single return
+PASS canceled double load
+FAILED 0

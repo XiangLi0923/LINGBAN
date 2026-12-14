@@ -1,3 +1,17 @@
+# 灵伴 · Windows 桌面陪伴
+
+打开后，灵伴住在桌角。需要一起工作时可以钉住用量卡，想回窗边就双击它。
+
+1. 本机双击 [Lingban.exe](builds/desktop/lingban-harbor/Lingban.exe)。换个目录时把 [整个 ZIP](builds/desktop/Lingban-Desktop.zip) 解压到新的可写目录，保留同级文件及 bin。
+2. 单击摸头，拖动换位置，右键喂食、专注或查 Codex 账号用量。用量只在点击后查询，读取失败可前往 [官方用量页](https://chatgpt.com/codex/settings/usage)。
+3. 双击进原小屋。原 0.11 玩家可在起名前点「带回旧伙伴」。F10 或关小屋窗口回桌面。右键通知区的灵伴图标可以找回、隐藏或完全退出。
+
+沿用原工程，Windows 原生窗口负责桌宠，Godot 4.7.2 负责照料规则、存档和小屋。[实机对照](reports/desktop/实机对照.html) · [验收与未测项](reports/desktop/验收.md) · [来源与许可](reports/desktop/功能对照与来源.md) · [包清单](reports/desktop/交付清单.md)。依据为 2026-12-14 至 15 日 A 级一手资料。过程见《工作日志.md》和 reports。当前为本地内部试玩，未公开发布。
+
+---
+
+下方是保留的原版及回退入口。
+
 # 灵伴 0.11 · 雾灯码头
 
 Windows 内部试玩版。和灵伴借窗边的一盏灯，给居民留出一条静光或风响的夜路。离线可玩，旧版内容保留。

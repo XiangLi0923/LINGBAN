@@ -1,0 +1,49 @@
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+pass through [(789, 499)]
+drag no care (1504, 750)
+touch 1
+card (978, 366, 1374, 846)
+care 2 2
+house size 1280 800
+adopted True 2.0
+desktop (1320, 588, 1688, 868)
+resume (1504, 750)
+OK
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+house size 1280 800
+desktop (1620, 744, 1988, 1024)
+selected peach, returned and relaunched
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+desktop (1620, 744, 1988, 1024)
+interrupted quit + restart OK
+house size 1280 800
+in-house food + pill + desktop refusal OK
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+house size 1280 800
+legacy OK 6
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+idle no save
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+
+verified tray locator (1501, 873) TopLevelWindowForOverflowXamlIsland
+tray menu (1318, 639, 1501, 873)
+tray hide OK
+
+verified tray locator (1501, 873) TopLevelWindowForOverflowXamlIsland
+tray menu (1318, 639, 1501, 873)
+tray restore OK
+house size 1280 800
+
+verified tray locator (1501, 873) TopLevelWindowForOverflowXamlIsland
+tray menu (1318, 639, 1501, 873)
+tray back OK
+
+verified tray locator (1501, 873) TopLevelWindowForOverflowXamlIsland
+tray menu (1318, 639, 1501, 873)
+tray exit 0

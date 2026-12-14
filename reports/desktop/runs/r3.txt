@@ -1,0 +1,8 @@
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+two-tone underlay click-through and pinned card OK
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+house size 1280 800
+resized house 990 700
+0.11 existing harbor + window close + no additional saves OK

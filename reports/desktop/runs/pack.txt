@@ -1,0 +1,18 @@
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+drag interrupted chewing before commit, no home
+desktop (1335, 574, 1703, 854)
+relaunch after interruption OK
+focus start pause resume stop OK
+screen (0, 0, 1920, 1020)
+desktop (1620, 744, 1988, 1024)
+pass through [(789, 499)]
+drag no care (1504, 750)
+touch 1
+card (978, 366, 1374, 846)
+care 2 2
+house size 1280 800
+adopted True 2.0
+desktop (1320, 588, 1688, 868)
+resume (1504, 750)
+OK

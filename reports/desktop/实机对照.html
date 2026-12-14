@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'">
+<title>灵伴 · 从桌面到小屋</title>
+<style>
+body{margin:0;background:#f7f3e7;color:#193f39;font:16px/1.8 "Microsoft YaHei UI","Microsoft YaHei",sans-serif}main{max-width:1100px;margin:auto;padding:4vw}header{display:grid;grid-template-columns:4fr 6fr;gap:4%;align-items:center}img{width:100%;height:auto;display:block}h1{font-size:clamp(2rem,3.9vw,3.2rem);letter-spacing:.02em;line-height:1.25;margin:12px 0}h2{margin:0 0 12px;line-height:1.35}p{margin:.4rem 0 1rem}header img,figure{border-radius:20px;overflow:hidden}section,footer{padding:34px 0;border-top:1px solid #b6c8bc;margin-top:35px}figure{margin:0;background:white;display:flex;flex-direction:column;justify-content:space-between;border:1px solid #d5dccd}figcaption{padding:14px 20px;font-size:15px;color:#22483f;background:#e7ecdf}.pair,.trio,.four{display:grid;gap:15px;grid-template-columns:repeat(2,1fr)}.trio{grid-template-columns:repeat(3,1fr)}.four{grid-template-columns:repeat(4,1fr)}.pair{max-width:850px}.pair img{max-width:396px;align-self:center}small,footer{color:#526e63}strong{color:#9a5629}a{color:#17645b}footer{font-size:14px}header small,section small{letter-spacing:.08em}section>img{border-radius:18px} @media(max-width:820px){header{grid-template-columns:1fr;gap:20px}.four{grid-template-columns:repeat(2,1fr)}.trio{grid-template-columns:1fr 1fr}main{padding:24px 5vw}figcaption{font-size:14px;padding:10px}} @media(max-width:510px){.pair,.trio,.four{grid-template-columns:1fr}}
+</style></head>
+<body><main>
+<header><div><small>灵伴 · Windows 本机实测　/　2026.12.15</small>
+<h1>放在桌角，<br>陪你工作。</h1>
+<p>启动时只有角色。<strong>单击</strong>摸头，<strong>右键</strong>打开工作卡，<strong>双击</strong>回到小屋。钉住卡片后，切回手上的工作也能看见它。</p>
+<p>这些图来自正常启动的 Windows 程序。点状底板是下面的测试窗口，灵伴没有固定背景。</p></div>
+<img src="images/desktop.png" alt="实际桌面上钉住的工作卡和右下角的灵伴"></header>
+
+<section><small>01　/　光标与桌面</small><h2>空白处，点击会落到下面的窗口</h2>
+<div class="pair">
+<figure><img src="images/dark.png" alt="点击前的深色测试底板"><figcaption>点击前 · 原生分层窗口浮在深色测试底板上。</figcaption></figure>
+<figure><img src="images/light.png" alt="点击后的浅色测试底板"><figcaption>点击后 · 下面的窗口收到一次点击，改为浅色。照料次数未变。</figcaption></figure>
+</div></section>
+<section><small>02　/　相处</small><h2>靠近、拖动、摸头</h2>
+<div class="trio">
+<figure><img src="images/notice.png" alt="看向光标"><figcaption>光标靠近，歪头看向它。</figcaption></figure>
+<figure><img src="images/drag.png" alt="被拎起"><figcaption>拖动时抬爪。没有误开小屋。</figcaption></figure>
+<figure><img src="images/touch.png" alt="摸头"><figcaption>单击后有回应，成功保存一次照料。</figcaption></figure>
+</div></section>
+<section><small>03　/　草莓果冻</small><h2>从闻到香味到吃完</h2>
+<p>下图为同一轮实测的不同时间点。咀嚼时拖走或提前退出都不会记入。吃完后五分钟内再喂，伙伴会拒绝。</p>
+<div class="trio">
+<figure><img src="images/discover.png" alt="发现点心"><figcaption>发现点心</figcaption></figure>
+<figure><img src="images/approach.png" alt="跑过去"><figcaption>跑过去</figcaption></figure>
+<figure><img src="images/take.png" alt="靠近取食"><figcaption>靠近取食</figcaption></figure>
+<figure><img src="images/chew.png" alt="用手捧着咀嚼"><figcaption>用手捧着咀嚼</figcaption></figure>
+<figure><img src="images/full.png" alt="吃完后记录一次"><figcaption>吃完后记录一次</figcaption></figure>
+<figure><img src="images/refuse.png" alt="再喂会拒绝"><figcaption>再喂会拒绝</figcaption></figure>
+</div></section>
+<section><small>04　/　待机与重启</small><h2>给它选的颜色，也会带到桌面</h2>
+<div class="four">
+<figure><img src="images/idle.png" alt="眨眼、呼吸"><figcaption>眨眼、呼吸</figcaption></figure>
+<figure><img src="images/star.png" alt="抱住星星"><figcaption>抱住星星</figcaption></figure>
+<figure><img src="images/sleep.png" alt="坐下打盹"><figcaption>坐下打盹</figcaption></figure>
+<figure><img src="images/peach-reopen.png" alt="换色后重新打开"><figcaption>换色后重新打开</figcaption></figure>
+</div></section>
+<section><small>05　/　工作卡</small><h2>按需查询，不展示个人账户数据</h2>
+<p>已登录测试确认工作卡显示两条 Codex 进度条。这里仅展示未查询和未登录的画面，不公开实际百分比和重置时刻。</p>
+<div class="pair">
+<figure><img src="images/focus.png" alt="专注计时"><figcaption>专注计时可暂停、继续或结束。</figcaption></figure>
+<figure><img src="images/guest.png" alt="未登录用量卡"><figcaption>无法获取额度时有提示，可打开官方用量页。</figcaption></figure>
+</div></section>
+<section><small>06　/　小屋</small><h2>原来的夜路还在</h2>
+<p>双击进屋，再访 0.11 隔离档的风响码头。窗口改成 990 × 700 后，原画按比例居中。关窗回桌面，旧档两个槽的内容都没变。</p>
+<img src="images/pier.png" alt="缩小窗口后的风响码头"></section>
+<footer>来源为 2026 年 12 月 15 日 A 级本机一手记录，采用软件自动操作系统键鼠。<a href="验收.md">验收记录</a>　<a href="交付清单.md">包与存档摘要</a>　<a href="功能对照与来源.md">来源及授权边界</a></footer>
+</main></body></html>
