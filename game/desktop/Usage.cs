@@ -82,7 +82,7 @@ if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match '(^|, )O=\x22?
             double used=Convert.ToDouble(pct);
             if(used<0||used>100||Double.IsNaN(used))continue;
             var m=Number(mins)?Convert.ToInt64(mins):0;
-            var label=m<=0?(key=="primary"?"主额度":"附加额度"):m%1440==0?(m/1440)+" 天":m%60==0?(m/60)+" 小时":m+" 分钟";
+            var label=m<=0?(key=="primary"?"主额度":"附加额度"):m==10080?"每周":m%1440==0?(m/1440)+" 天":m%60==0?(m/60)+" 小时":m+" 分钟";
             DateTime? next=null;
             if(Number(reset)){
                 long ts=Convert.ToInt64(reset);

@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using System.Diagnostics;
 using System.Drawing.Drawing2D;
 using System.Collections.Generic;
+using Portrait=Pocket;
 
 internal sealed class WorkCard : Form
 {
@@ -25,7 +26,7 @@ internal sealed class WorkCard : Form
         FormBorderStyle=FormBorderStyle.None;
         AutoScaleMode=AutoScaleMode.None;
         StartPosition=FormStartPosition.Manual;
-        TopMost=true;ShowInTaskbar=false;DoubleBuffered=true;
+        TopMost=true;ShowInTaskbar=true;DoubleBuffered=true;Icon=portrait;
         ClientSize=new Size(396,480);BackColor=Cream;
         using(var mask=Portrait.Round(0,0,Width,Height,20))Region=new Region(mask);
         Bind(340,16,38,34,Hide);
@@ -39,6 +40,7 @@ internal sealed class WorkCard : Form
         Bind(266,388,112,37,owner.Toggle);
         Bind(279,433,98,35,owner.ExitPet);
         Bind(257,17,78,32,delegate{Keep=!Keep;Invalidate();});
+        Bind(18,433,127,35,delegate{if(pet.InHouse)pet.Toggle();else pet.Home();});
     }
     void Bind(int x,int y,int w,int h,Action a){rects.Add(new Rectangle(x,y,w,h));actions.Add(a);}
     int Hit(Point p){return rects.FindLastIndex(r=>r.Contains(p));}
@@ -49,6 +51,10 @@ internal sealed class WorkCard : Form
     protected override void OnVisibleChanged(EventArgs e){
         base.OnVisibleChanged(e);
         if(!Visible){Keep=false;press=key=hover=-1;}
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e){
+        if(e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}
+        base.OnFormClosing(e);
     }
     protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=-1;Invalidate();}
     protected override bool ProcessCmdKey(ref Message m,Keys k)
@@ -96,11 +102,11 @@ internal sealed class WorkCard : Form
         Box(g,new Rectangle(18,132,360,218),17,Color.FromArgb(20,65,62));
         Line(g,"Codex   ·   账号额度",label,Cream,34,145,210,32);
         var u=pet.Quota;
-        Button(g,3,pet.Reading?"读取中":u.Checked==default(DateTime)?"查用量":"刷新",Mint,Green);
+        Button(g,3,!pet.CodexOn?"已停用":pet.Reading?"读取中":"刷新",Mint,Green);
         if(pet.Reading||u.Rows.Count==0||u.Expired){
-            string title=pet.Reading?"正在读取本机 Codex 账号…":u.Expired?"已到重置时间，请刷新":u.Status;
+            string title=!pet.CodexOn?"已停止读取 Codex":pet.Reading?"正在读取本机 Codex 账号…":u.Expired?"已到重置时间，请刷新":u.Status;
             Line(g,title,heading,Sun,34,196,328,32);
-            string noteText=pet.Reading?"这里只请求额度，不会发送对话。":u.Checked==default(DateTime)?"点「查用量」查看已用比例与下次重置时间。":u.Expired?"旧数值已隐藏，点刷新查看当前额度。":"可重试或打开官方用量页查看。";
+            string noteText=!pet.CodexOn?"在托盘菜单可重新启用。":pet.Reading?"这里只请求额度，不会发送对话。":"可稍后重试或打开官方用量页。";
             Line(g,noteText,note,Cream,34,234,324,26);
         }else{
             for(int i=0;i<u.Rows.Count;i++){
@@ -113,13 +119,13 @@ internal sealed class WorkCard : Form
             }
         }
         Line(g,"OpenAI 官方客户端",note,Mint,34,295,183,21);
-        Line(g,u.Checked==default(DateTime)?"仅在你点击后查询":(u.Rows.Count>0?"更新  ":"查询  ")+u.Checked.ToString("MM/dd HH:mm:ss"),note,Mint,34,316,183,21);
+        Line(g,u.Checked==default(DateTime)?"尚无缓存":(u.Rows.Count>0?"更新  ":"查询  ")+u.Checked.ToString("MM/dd HH:mm:ss"),note,Mint,34,316,183,21);
         Button(g,4,"官方用量页 ↗",Green,Cream);
         Line(g,"本地时间   ·   未读取 ChatGPT 聊天额度及 API 账单",note,Soft,16,350,364,35,true);
         Button(g,6,pet.TopMost?"灵伴置顶  ✓":"灵伴置顶",Mint,Green);
         Button(g,7,pet.Slow?"减动  ✓":"减少动态",Mint,Green);
         Button(g,8,pet.InHouse?"返回桌面":pet.Visible?"隐藏灵伴":"显示灵伴",Mint,Green);
-        Line(g,"双击进屋   ·   F10 返回桌面",note,Soft,20,434,249,31);
+        Button(g,11,pet.InHouse?"回到桌面":"进入浮光岛",Green,Cream);
         Button(g,9,"退出灵伴",Cream,Color.FromArgb(150,67,45));
     }
     protected override void Dispose(bool disposing){if(disposing){heading.Dispose();label.Dispose();note.Dispose();}base.Dispose(disposing);}

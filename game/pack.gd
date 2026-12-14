@@ -25,9 +25,17 @@ func _initialize() -> void:
 	error = packer.pck_start(output.path_join("Lingban.pck"))
 	if error == OK:
 		error = packer.add_file("project.binary", binary_settings)
-	for filename in ["desktop_care.gd","harbor.gd","harbor_view.gd","art/pier.png","art/people.png","tide.gd","ferry.gd","art/tide.png","island.gd", "duet.gd", "art/mint.png", "art/atlas.png", "art/gifts.png", "main.tscn", "main.gd", "state.gd", "garden.gd", "world.gd", "companion.gd",
-			"starlight.gd", "echo.gd", "dusk.gd", "chimes.gd", "journey.gd", "sprites.gd", "watering.gd", "square.gd", "art/home.png", "art/garden.png",
-			"art/square.webp", "art/sprites.png"]:
+	var props=Image.new()
+	if props.load_png_from_buffer(FileAccess.get_file_as_bytes("res://art/sprites.png"))!=OK:
+		quit(1)
+		return
+	props.fill_rect(Rect2i(0,0,1024,256),Color.TRANSPARENT)
+	var stripped=ProjectSettings.globalize_path("res://qa/island_props.png")
+	if error==OK: error=props.save_png(stripped)
+	if error==OK: error=packer.add_file("art/sprites.png",stripped)
+	if error==OK: error=packer.add_file("main.gd",ProjectSettings.globalize_path("res://island_host.gd"))
+	for filename in ["desktop_care.gd","harbor.gd","harbor_view.gd","art/pier.png","art/people.png","tide.gd","ferry.gd","art/tide.png","island.gd", "duet.gd", "art/mint.png", "art/atlas.png", "art/gifts.png", "main.tscn", "state.gd", "garden.gd",
+			"echo.gd", "chimes.gd", "island_props.gd", "square.gd", "art/home.png", "art/garden.png","art/square.webp"]:
 		if FileAccess.get_file_as_bytes("res://"+filename).is_empty():
 			push_error("Missing package input: "+filename)
 			quit(1)

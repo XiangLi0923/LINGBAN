@@ -111,7 +111,7 @@ func snack_tick(dt):
 			speak("吃饱啦！一起相处了 %d 次。"%int(d.care))
 var shown = false
 var last_stage = 0
-var back
+var memory=4
 var d: Dictionary:
 	get: return host.game.data
 var e: Dictionary:
@@ -146,7 +146,6 @@ func setup(owner_node):
 		entry.release_focus()
 		cursor="adopt")
 	entry.hide()
-	back = host._button(host.ui.tab_home.get_parent(),"回浮岛",restore)
 	last_stage = d.garden.wild
 	if d.created:
 		speak("回来啦！今天想去哪儿？")
@@ -156,11 +155,6 @@ func fit():
 	var factor=minf(get_parent().size.x/size.x,get_parent().size.y/size.y)
 	scale = Vector2.ONE*factor
 	position=(get_parent().size-size*factor)*.5
-
-func restore():
-	host.ui.margin.hide()
-	show()
-	change("home")
 
 func speak(s):
 	lines = s
@@ -260,6 +254,10 @@ func _input(event):
 		action("port")
 		get_viewport().set_input_as_handled()
 		return
+	if round_id>=0 and event.keycode in [KEY_LEFT,KEY_RIGHT]:
+		goal.x=clampf(goal.x+(-108 if event.keycode==KEY_LEFT else 108),232,1048)
+		get_viewport().set_input_as_handled()
+		return
 	if event.keycode in [KEY_TAB,KEY_RIGHT,KEY_DOWN,KEY_LEFT,KEY_UP,KEY_ENTER,KEY_SPACE]:
 		get_viewport().set_input_as_handled()
 		if zones.is_empty(): return
@@ -356,6 +354,10 @@ func action(key):
 	if key=="skyview":
 		host.journey.sky()
 		return
+	if key.begins_with("memory"):
+		memory=int(key.right(1))
+		host.chimes.ring([293.66,329.63,392.0,440.0,587.33][memory])
+		return
 	if key.begins_with("piece"):
 		material_pick=key.substr(5)
 		return
@@ -364,6 +366,7 @@ func action(key):
 		queue_redraw()
 		return
 	if key=="ferry":
+		if room!="home": change("home")
 		panel="ferry"
 		ferry.open(self)
 		return
@@ -375,10 +378,9 @@ func action(key):
 			panel=""
 			entry.hide()
 			life=0
-		"old":
-			hide()
-			host.ui.margin.show()
-			host._page(room)
+		"games":
+			panel="games"
+			life=0
 		"import":
 			host._choose_legacy()
 			var picker=host.ui.root.get_child(-1)
@@ -598,7 +600,7 @@ func _paint():
 		draw_string_outline(title,Vector2(57,183),"灵 伴",HORIZONTAL_ALIGNMENT_CENTER,298,77,8,INK)
 		text("灵 伴",206,156,77,PAPER,298,true)
 		box(Rect2(62,202,288,43),Color("2a1515db"))
-		text("暮 光 浮 岛    ·    萤 火 来 信",206,223,19,GOLD)
+		text("浮 光 岛    ·    萤 火 来 信",206,223,19,GOLD)
 	elif round_id>=0:
 		zones.clear()
 		draw_rect(Rect2(0,0,1280,800),Color("170e332f"))
@@ -622,9 +624,10 @@ func _paint():
 					host.world.sprites.draw(self,21,Vector2(x,405+3*sin(t*2)),69)
 		pill("sound","有声" if host.chimes.enabled else "静音",969,51,88)
 		pill("motion","静景" if host.world.still else "动态",1068,51,88)
-		pill("old","更多玩法",1190,51,128)
+		pill("games","更多玩法",1190,51,128)
 		var keys=["food","play","garden","square","book","home"]
-		var labels=["吃饱了" if host.game.full(host._now()) else "喂果冻","接星星","花园","广场","图册","小屋"]
+		var labels=["吃饱了" if host.game.full(host._now()) else "喂果冻","点星星" if host.world.still else "接星星","花园","广场","图册","小屋"]
+		if room!="home" and panel=="" and OS.get_environment("LINGBAN_HOUSE")=="1": pill("desktop","回桌面  F10",405,51,166)
 		if room=="home":
 			pill("","相处  %d"%int(d.care),571,51,133)
 			if panel=="" and OS.get_environment("LINGBAN_HOUSE")=="1": pill("desktop","回桌面  F10",777,51,166)
@@ -712,7 +715,58 @@ func overlay():
 	var route=Echo.ROUTES[choice]
 	var place=Echo.PLACE[route]
 	var busy=e.phase in ["flying","paused"]
-	if panel=="calm":
+	if panel=="games":
+		box(Rect2(248,99,784,602),PAPER,GOLD,26)
+		text("浮光岛  ·  更多玩法",640,168,38,INK,570,true)
+		pill("close","返回",944,154,112)
+		var games=[
+			["play","点星星" if host.world.still else "接星星","按顺序点亮五颗星，不计时" if host.world.still else "左右移动，接住五颗落星"],
+			["wind","风中追光","跟着风找落点，挑战十五连击"],
+			["ferry","雾渡","转动镜子，为雾中的船引路"]]
+		if e.secrets.size()==3: games.append(["duet","窗边合奏","听铃声、看亮光，依次弹回旋律"])
+		for i in games.size():
+			var y=275+104*i
+			var row=games[i]
+			box(Rect2(306,y-43,668,86),Color("f0deb9"),Color("d7b784"),18)
+			var emblem=Vector2(364,y)
+			draw_circle(emblem,31,INK)
+			match i:
+				0:
+					glow(emblem,17)
+					draw_arc(emblem,22,.24,2.2,24,GOLD,2,true)
+				1:
+					for j in 3:
+						draw_line(emblem+Vector2(-20,-8+j*8),emblem+Vector2(4-j*4,-8+j*8),GOLD,3,true)
+					glow(emblem+Vector2(12,-5),11)
+				2:
+					draw_polyline(PackedVector2Array([emblem+Vector2(-21,14),emblem+Vector2(3,14),emblem+Vector2(3,-13)]),GOLD,3,true)
+					draw_line(emblem+Vector2(-6,4),emblem+Vector2(12,22),PAPER,4,true)
+					glow(emblem+Vector2(3,-13),9)
+				3:
+					text("♪",364,y,36,GOLD,65)
+			text(row[2],600,y,21,INK,380)
+			pill(row[0],row[1],867,y,160,TEAL,PAPER,51)
+			zones[row[0]]=Rect2(306,y-43,668,86)
+		if games.size()==3: text("收齐三段回音，窗边就能合奏了。",640,605,20,TEAL)
+	elif panel=="stars":
+		box(Rect2(169,99,942,610),INK,GOLD,24)
+		pill("close","回小屋",1010,157,132)
+		text("回声星图",640,170,36,PAPER,480,true)
+		var lines_map=["第一次见面，你给我取名叫"+d.name+"。","第一场接住了 %d 颗星。"%e.first if e.first>=0 else "还没去接过星星呢。","还记得第一次开花吗？" if d.garden.wild==4 or d.garden.round>0 else "野花角等我们去浇水。",Echo.FOUND.get(e.core,"等你愿意了，我们再出发。"),"窗边的灯还亮着。"]
+		for lamp in d.square.lamps:
+			if lamp.id==d.square.home: lines_map[4]=" 与 ".join(lamp.names)+" · "+host.Square.PIECES[lamp.pieces[0]]+" 配 "+host.Square.PIECES[lamp.pieces[1]]
+		if not d.harbor.events.is_empty() and d.harbor.events.back().visited: lines_map[4]+="   ·   "+host.State.Harbor.LABEL[d.harbor.last_route]
+		var prev=Vector2.ZERO
+		for i in 5:
+			var pos=Vector2(306+i*168,328+64*cos(i*2))
+			if i>0: draw_dashed_line(prev,pos,Color("89afaa"),2,7)
+			prev=pos
+			glow(pos,31 if memory==i else 14)
+			pill("memory"+str(i),["窗","光","花","路","灯"][i],pos.x,pos.y+73,85,TEAL if memory==i else WOOD)
+			zones["memory"+str(i)]=Rect2(pos-Vector2(58,46),Vector2(116,150))
+		text(lines_map[memory],640,574,24,GOLD,870)
+		text("轻触星星，弹一遍我们的旅程。",640,646,18,PAPER)
+	elif panel=="calm":
 		pill("close","结束",1180,52)
 		text("依次点亮五颗星   ·   不计时",640,150,29,PAPER)
 		for i in 5:

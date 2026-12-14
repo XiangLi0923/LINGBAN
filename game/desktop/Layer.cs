@@ -4,6 +4,7 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.ComponentModel;
+using Portrait=Pocket;
 
 // ULW_ALPHA lets Windows hit-test the actual nonzero pixels, including moving paws.
 internal abstract class Layer : Form

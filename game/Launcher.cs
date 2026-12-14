@@ -18,18 +18,19 @@ internal static class Launcher
             identifier = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(folder.ToLowerInvariant()))).Replace("-", "");
         }
         bool ownsMutex;
+        using (EventWaitHandle show = new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\LingbanCard_" + identifier))
         using (Mutex mutex = new Mutex(true, "Local\\LingbanPrototype_" + identifier, out ownsMutex))
         {
             if (!ownsMutex)
             {
-                MessageBox.Show("灵伴已经在运行，请切换到已打开的游戏窗口。", "灵伴");
+                if(args.Length==0)show.Set();
                 return;
             }
             try
             {
                 if (args.Length == 0)
                 {
-                    DesktopPet.Run(folder);
+                    DesktopPet.Run(folder,show);
                     return;
                 }
                 if (args.Length != 1 || args[0] != "--smoke") return;
