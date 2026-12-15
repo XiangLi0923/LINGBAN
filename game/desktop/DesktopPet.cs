@@ -9,7 +9,6 @@ using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Collections.Generic;
 using Map=System.Collections.Generic.Dictionary<string,object>;
-using Portrait=Pocket;
 
 internal sealed class DesktopPet : Layer
 {
@@ -18,22 +17,68 @@ internal sealed class DesktopPet : Layer
     readonly Icon trayIcon;
     readonly ContextMenuStrip menu=new ContextMenuStrip();
     readonly Timer tick=new Timer{Interval=55};
-    readonly Portrait art=new Portrait();
+    readonly Pocket art=new Pocket();
     readonly Stopwatch watch=Stopwatch.StartNew();
     readonly WorkCard card;
     readonly Glance glance;
+    internal readonly LocalDesk Local;
+    internal readonly Channel Money=new Channel(Source.Deep,5),Forecast=new Channel(Source.Weather,30);
+    DeskPanel settings;
+    internal bool MoneyFirst{get{return Local.Data.DeepId!=""&&(Local.Data.ShowMoney||!CodexOn);}}
+    internal string WorkLine {
+        get{
+            var v=Local.Data;
+            if(v.Upcoming!="")return v.Upcoming;
+            if(v.TodoOn&&!v.Done)return "待办  "+v.Todo;
+            if(v.City!=""&&!Forecast.Stale&&Forecast.Last.Ok)return Forecast.Text+"  ·  Open-Meteo";
+            return "";
+        }
+    }
+    internal void Manage(){
+        Dismiss();card.Hide();
+        if(settings!=null&&!settings.IsDisposed){settings.Activate();return;}
+        settings=new DeskPanel(this);
+        var p=Visible?Feet:Cursor.Position;
+        var area=Screen.FromPoint(p).WorkingArea;
+        settings.Fit(art.Dpi,area);
+        settings.Location=new Point(area.Left+(area.Width-settings.Width)/2,area.Top+(area.Height-settings.Height)/2);
+        settings.FormClosed+=delegate{settings=null;Dismiss();};
+        settings.Show();settings.Activate();SyncTools(false);
+    }
+    internal void SyncTools(bool manual){
+        var v=Local.Data;
+        Action draw=delegate{if(!closing){card.Invalidate();glance.Invalidate();}};
+        if(v.DeepId!=""&&(!glance.Visible||MoneyFirst))Money.Request(ct=>Network.Money(v.DeepId,ct),draw,manual);
+        if(v.City!="")Forecast.Request(ct=>Network.Weather(v.City,ct),draw,manual);
+    }
     bool hoverOn=true;
     internal bool CodexOn=true;
     int generation;
+    System.Threading.CancellationTokenSource fetching;
     double entered=-1,away=-1,suppress,lastRead=-900;
     Point hoverStart;
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr hwnd);
-    internal string Gist{get{return Care<0?"正在整理小屋手记…":(until>NowUnix()?"刚吃饱":"可以吃点心")+"    ·    相处 "+Care+" 次";}}
+    internal string Stage="初见",Mood="自在",Next="摸摸头";
+    internal int Clean=-1;
+    double scrub=-1;
+    internal bool Washing{get{return scrub>=0;}}
+    internal string Gist{get{return Care<0?"照料状态未读取":Stage+"   ·   "+Mood+"   ·   "+(until>NowUnix()?"刚吃饱":Clean<70?"想洗脸":"可以吃点心");}}
+    internal void Wash(){
+        if(house!=null||busy||Care<0)return;
+        Dismiss();card.Hide();pending=false;
+        if(!Visible)Show();
+        if(Eating||Washing){CancelSnack();return;}
+        if(Clean==100){Say("脸已经干净啦。");return;}
+        scrub=Now;expire=0;
+    }
     internal void Dismiss(){glance.Hide();entered=away=-1;suppress=Now+.72;}
-    internal void Official(){try{Process.Start(new ProcessStartInfo(Usage.Dashboard){UseShellExecute=true});}catch{MessageBox.Show(Usage.Dashboard);}}
+    internal void Official(){
+        var uri=MoneyFirst?Source.Deep.Link:Usage.Dashboard;
+        try{Process.Start(new ProcessStartInfo(uri){UseShellExecute=true});}catch{MessageBox.Show(uri);}
+    }
     void Hover(Point p,double t){
-        if(!hoverOn||focusEnd>0||card.Visible||menu.Visible||down||pending||drag||Eating||t<suppress||t<expire||Control.MouseButtons!=MouseButtons.None){
+        if(!hoverOn||focusEnd>0||card.Visible||settings!=null||menu.Visible||down||pending||drag||Eating||Washing||t<suppress||t<expire||Control.MouseButtons!=MouseButtons.None){
             entered=away=-1;if(glance.Visible)glance.Hide();return;
         }
         var window=WindowFromPoint(p);
@@ -50,10 +95,13 @@ internal sealed class DesktopPet : Layer
         }
     }
     void RefreshStale(){
+        SyncTools(false);
+        if(MoneyFirst&&glance.Visible)return;
         if(!Reading&&CodexOn&&(Quota.Checked==default(DateTime)||Quota.Expired||Now-lastRead>=(Quota.Rows.Count==0?90:300)))Fetch();
     }
     internal void AllowCodex(){
         generation++;CodexOn=!CodexOn;Remember();Quota=new Usage{Status=CodexOn?"等待更新":"已停止读取 Codex"};
+        if(fetching!=null)fetching.Cancel();
         if(!CodexOn)Dismiss();
         card.Invalidate();
     }
@@ -91,7 +139,7 @@ internal sealed class DesktopPet : Layer
         p.Y=Math.Max(work.Top+214,Math.Min(work.Bottom-10,p.Y));
         return p;
     }
-    Point Feet{get{return new Point(Left+Portrait.X,Top+Portrait.Y);} set{Location=new Point(value.X-Portrait.X,value.Y-Portrait.Y);}}
+    Point Feet{get{return new Point(Left+Pocket.X,Top+Pocket.Y);} set{Location=new Point(value.X-Pocket.X,value.Y-Pocket.Y);}}
     void Park(bool reset)
     {
         var work=Screen.PrimaryScreen.WorkingArea;
@@ -129,9 +177,11 @@ internal sealed class DesktopPet : Layer
     DesktopPet(string path)
     {
         root=path;folder=Path.Combine(root,"灵伴存档");prefs=Path.Combine(folder,"桌面位置.ini");
+        Local=new LocalDesk(folder);
         Text="灵伴 · 桌面";
         Park(false);
         trayIcon=art.IconImage();
+        Icon=trayIcon;
         card=new WorkCard(this,trayIcon);
         glance=new Glance(this);
         tray.Icon=trayIcon;tray.Text="灵伴 · 悬停看用量，右键工作卡";
@@ -139,8 +189,10 @@ internal sealed class DesktopPet : Layer
         tray.MouseClick+=delegate(object s,MouseEventArgs e){if(e.Button==MouseButtons.Left && house==null)OpenCard();};
         menu.Font=new Font("Microsoft YaHei UI",10);
         Item("工作卡与用量",OpenCard);
+        Item("工作与连接…",Manage);
         var island=Item("进入浮光岛",Home);
         feedItem=Item("喂草莓果冻",Eat);
+        var wash=Item("洗洗脸",Wash);
         backItem=Item("回到桌面",Return);
         showItem=Item("暂时隐藏",Toggle);
         pinItem=Item("始终在上层",Pin);
@@ -163,7 +215,10 @@ internal sealed class DesktopPet : Layer
             Dismiss();badge.Checked=art.Badge;expand.Checked=hoverOn;codex.Checked=CodexOn;island.Enabled=house==null;
             showItem.Text=Visible?"暂时隐藏":"显示灵伴";
             showItem.Enabled=house==null;
-            feedItem.Enabled=house==null&&!busy&&treat<0;
+            feedItem.Enabled=house==null&&!busy&&!Washing;
+            wash.Enabled=house==null&&!busy&&!Eating&&Care>=0;
+            wash.Text=Washing?"收起毛巾":"洗洗脸";
+            feedItem.Text=Eating?"收起点心":FoodText;
             backItem.Enabled=house!=null;
             pinItem.Checked=TopMost;slowItem.Checked=slow;
         };
@@ -187,6 +242,7 @@ internal sealed class DesktopPet : Layer
     }
     internal void OpenCard()
     {
+        if(settings!=null){settings.Activate();return;}
         Dismiss();RefreshStale();
         if(card.Visible){card.Hide();return;}
         PositionCard();
@@ -196,16 +252,22 @@ internal sealed class DesktopPet : Layer
     {
         var p=house==null&&Visible?Feet:Cursor.Position;
         var area=Screen.FromPoint(p).WorkingArea;
-        int x=p.X-130-card.Width;
-        if(x<area.Left)x=p.X+130;
+        card.Fit(art.Dpi,area);
+        int space=(int)(45*art.Scale+15*art.Dpi);
+        int x=p.X-space-card.Width;
+        if(x<area.Left)x=p.X+space;
         card.Location=new Point(Math.Max(area.Left,Math.Min(area.Right-card.Width,x)),Math.Max(area.Top,Math.Min(area.Bottom-card.Height,p.Y-card.Height)));
     }
+    internal int RefreshWait{get{return (int)Math.Max(0,Math.Ceiling(30-(Now-lastRead)));}}
     internal void Fetch(){
         if(Reading||!CodexOn||Now-lastRead<30)return;
         lastRead=Now;int request=generation;
+        var stop=fetching=new System.Threading.CancellationTokenSource();
+        var token=stop.Token;
         Reading=true;card.Invalidate();
-        Task.Run(()=>Usage.Fetch()).ContinueWith(t=>{
+        Task.Run(()=>Usage.Fetch(token)).ContinueWith(t=>{
             if(!closing && IsHandleCreated)BeginInvoke(new Action(delegate{
+                fetching=null;stop.Dispose();
                 Reading=false;
                 if(!CodexOn||request!=generation)return;
                 Quota=t.IsFaulted?new Usage{Status="请查看官方用量",Checked=DateTime.Now}:t.Result;
@@ -268,10 +330,14 @@ internal sealed class DesktopPet : Layer
                 else{
                     Care=(bool)data["available"]?Convert.ToInt32(data["care"]):-1;until=Convert.ToInt64(data["until"]);block=(string)data["block"];
                     art.Form=(string)data["form"];art.SetColor((string)data["fur"]);
+                    var stats=(Map)data["well"];
+                    int old=art.Stage;
+                    art.Stage=Convert.ToInt32(stats["stage"]);
+                    Stage=(string)stats["name"];Mood=(string)stats["mood"];Next=(string)stats["next"];Clean=Convert.ToInt32(stats["clean"]);
                     if(!(bool)data["ok"])Say((string)data["text"]);
                     else if(verb!="status"){
                         delight=Now;
-                        Say((verb=="feed"?"吃饱啦！":"再摸一下嘛。")+"  相处 "+Care+" 次");
+                        Say(art.Stage>old?"我们更"+Stage+"啦！":(verb=="feed"?"吃饱啦！":verb=="wash"?"耳朵也擦亮啦。":"再摸一下嘛。")+"  相处 "+Care+" 次");
                     }
                 }
                 card.Invalidate();
@@ -282,6 +348,7 @@ internal sealed class DesktopPet : Layer
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     internal void Home()
     {
+        if(settings!=null)settings.Close();
         Dismiss();
         if(house!=null){if(!house.HasExited)SetForegroundWindow(house.MainWindowHandle);return;}
         CancelSnack();card.Hide();pending=false;
@@ -318,7 +385,7 @@ internal sealed class DesktopPet : Layer
         if(house!=null){Return();card.Hide();return;}
         card.Hide();pending=false;
         if(!Visible)Show();
-        if(treat>=0){CancelSnack();return;}
+        if(Eating||Washing){CancelSnack();return;}
         if(busy){Say("稍等一下，我正收好手记。");return;}
         if(Care<0){RefreshCare("status");return;}
         var area=Screen.FromPoint(Feet).WorkingArea;
@@ -327,6 +394,7 @@ internal sealed class DesktopPet : Layer
     }
     internal bool Eating{get{return treat>=0;}}
     void CancelSnack(){
+        if(Washing){scrub=-1;Say("先收好毛巾。");return;}
         if(treat<0)return;
         treat=-1; Say("先收好，想吃再叫我。");
     }
@@ -339,11 +407,11 @@ internal sealed class DesktopPet : Layer
     }
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if(!down)return;
+        if(!down){Hover(Cursor.Position,Now);return;}
         Point p=Cursor.Position;int dx=p.X-press.X,dy=p.Y-press.Y;
         if(!drag&&Math.Abs(dx)<SystemInformation.DragSize.Width&&Math.Abs(dy)<SystemInformation.DragSize.Height)return;
         if(!drag){CancelSnack();if(!card.Keep)card.Hide();pending=false;drag=true;}
-        Feet=Clamp(new Point(anchor.X+dx+Portrait.X,anchor.Y+dy+Portrait.Y),Screen.FromPoint(p).WorkingArea);
+        Feet=Clamp(new Point(anchor.X+dx+Pocket.X,anchor.Y+dy+Pocket.Y),Screen.FromPoint(p).WorkingArea);
         if(card.Visible)PositionCard();
     }
     protected override void OnMouseUp(MouseEventArgs e)
@@ -354,7 +422,7 @@ internal sealed class DesktopPet : Layer
         if(drag){drag=false;pending=false;drop=Now;headingBack=-10;Remember();return;}
         var p=Cursor.Position;
         if(pending&&Now-clickTime<=SystemInformation.DoubleClickTime*.001 && Math.Abs(p.X-previousClick.X)<=SystemInformation.DoubleClickSize.Width && Math.Abs(p.Y-previousClick.Y)<=SystemInformation.DoubleClickSize.Height){
-            pending=false;if(Eating)CancelSnack();else delight=Now;return;
+            pending=false;if(Eating||Washing)CancelSnack();else delight=Now;return;
         }
         pending=true;clickTime=Now;previousClick=p;
     }
@@ -385,13 +453,13 @@ internal sealed class DesktopPet : Layer
         if(house!=null||!Visible){tick.Interval=180;return;}
         if(pending&&!down&&t-clickTime>SystemInformation.DoubleClickTime*.001){
             pending=false;
-            if(treat>=0)CancelSnack();
+            if(Eating||Washing)CancelSnack();
             else if(!busy){delight=t;RefreshCare("pet");}
         }
         Point mouse=Cursor.Position;
         try{art.Dpi=Math.Min(2f,Math.Max(1,GetDpiForWindow(Handle)/96f));}catch(EntryPointNotFoundException){}
         Hover(mouse,t);
-        art.Meter=!CodexOn||Quota.Rows.Count==0||Quota.Expired||t-lastRead>=300?-1:(float)(1-Quota.Rows[0].Used/100);
+        art.Meter=MoneyFirst||!CodexOn||Quota.Rows.Count==0||Quota.Expired||t-lastRead>=300?-1:(float)(1-Quota.Rows[0].Used/100);
         art.Quiet=slow;
         double dx=mouse.X-Feet.X,dy=mouse.Y-Feet.Y+45*art.Scale;
         var distance=Math.Sqrt(dx*dx+dy*dy);
@@ -399,6 +467,7 @@ internal sealed class DesktopPet : Layer
         if(close)seen=t;
         bool sleep=t-seen>5&&t%30>21;
         art.Tick=t;art.Walk=art.Hop=art.Tilt=0;art.Bite=-1;art.Direction=1;
+        art.Wash=-1;
         art.Breath=slow?0:Math.Sin(t*2.75)*.018;
         art.LookX=close?Math.Tanh(dx/62):.48*Math.Sin(t*.93);
         art.LookY=close?Math.Tanh(dy/75):0;
@@ -409,6 +478,11 @@ internal sealed class DesktopPet : Layer
         if(close&&!slow&&focusEnd<=0){art.Tilt=art.LookX*5;art.Walk=art.LookX*3;art.Hop=distance<65?3:0;}
         if(drag){
             art.Frame=2;art.Dragged=true;art.Curious=false;art.Tilt=slow?0:Math.Sin(t*10)*9;art.Hop=10;
+        }else if(Washing){
+            art.Wash=t-scrub;art.Frame=0;art.Curious=false;art.Blink=true;
+            art.Tilt=slow?0:Math.Sin(t*7)*7;
+            phrase=art.Wash<1?"先擦擦耳朵……":"还有鼻尖！";
+            if(art.Wash>=2.16){scrub=-1;art.Wash=-1;RefreshCare("wash");}
         }else if(treat>=0){
             double age=t-treat;
             art.Curious=age<.7;art.Direction=dir;art.LookX=1;art.LookY=.8;art.Frame=0;
@@ -432,13 +506,19 @@ internal sealed class DesktopPet : Layer
             art.Frame=2;art.Curious=false;art.Heart=t-delight<1.7||pending;
             art.Hop=slow?0:Math.Abs(Math.Sin((t-Math.Max(drop,delight))*6))*16;
         }
-        art.Words=(t<expire||treat>=0)?phrase:"";
-        tick.Interval=down||treat>=0||pending||t-delight<2?34:close?48:slow?230:96;
+        art.Words=(t<expire||Eating||Washing)?phrase:"";
+        if(art.Words.Length>0){
+            var area=Screen.FromPoint(Feet).WorkingArea;
+            art.SafeLeft=Math.Max(4,area.Left-Left+4);art.SafeRight=Math.Min(Pocket.Width-4,area.Right-Left-4);
+        }
+        tick.Interval=down||Eating||Washing||pending||t-delight<2?34:close?48:slow?230:96;
         Draw(art);
     }
     protected override void OnFormClosed(FormClosedEventArgs e)
     {
         closing=true;
+        if(fetching!=null)fetching.Cancel();
+        Money.Reset();Forecast.Reset();if(settings!=null)settings.Close();
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged-=ScreensChanged;
         tick.Stop();tick.Dispose();tray.Visible=false;tray.Dispose();menu.Dispose();glance.Dispose();card.Dispose();trayIcon.Dispose();art.Dispose();
         base.OnFormClosed(e);

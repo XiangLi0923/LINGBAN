@@ -13,7 +13,7 @@ if ($LASTEXITCODE -ne 0) { throw 'PCK build failed' }
 New-Item -ItemType Directory -Path "$dest\bin" | Out-Null
 Copy-Item -LiteralPath $runtime -Destination "$dest\bin\LingbanRuntime.exe"
 $files=(Get-ChildItem -LiteralPath 'game\desktop' -Filter '*.cs' | Where-Object Name -ne 'Portrait.cs').FullName
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll "/out:$dest\Lingban.exe" game\Launcher.cs $files
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.Web.Extensions.dll /reference:System.Security.dll "/out:$dest\Lingban.exe" game\Launcher.cs $files
 if ($LASTEXITCODE -ne 0) { throw 'Launcher compile failed' }
 Copy-Item -LiteralPath 'PLAY.txt' -Destination $dest
 $archive="builds\$OutputName\Lingban-Desktop.zip"

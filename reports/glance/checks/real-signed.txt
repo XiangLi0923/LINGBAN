@@ -1,0 +1,2 @@
+Empty / zero / multi-window / missing reset / other bucket / stale OK
+官方返回 · 已取得的窗口数 2 · 含重置时间 2

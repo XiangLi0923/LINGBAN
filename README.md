@@ -1,5 +1,16 @@
 # 灵伴 · Windows 桌面陪伴
 
+## 现在试玩 · 桌角与浮光岛
+
+1. 双击 [新版 Lingban.exe](builds/workmate/lingban-harbor/Lingban.exe)。要换目录就把 [整包](builds/workmate/Lingban-Desktop.zip) 解压到新的可写文件夹。保留原包。进岛起名前可选「带回旧伙伴」导入旧档。
+2. 鼠标停在灵伴身上约三分之一秒看 Codex 额度。单击摸头，双击回应爱心，拖动换位置。右键打开工作卡。托盘可分开关闭用量读取、徽标和悬停，或调整大小。
+3. 从小卡或托盘选「进入浮光岛」，在小屋选「更多玩法」。F10 回桌面。再次运行同一启动器能找回工作卡。用 Tab、回车和 Esc 操作。
+4. 工作卡里的「工作与连接」可选本机待办、手填会议提醒、城市天气和 DeepSeek 余额。默认都关闭。仅在应用内授权，不要在聊天里发送密钥。
+
+Windows 负责桌角窗口，Godot 管理岛内画面和两处共享的照料进度。[看图试玩](reports/glance/试玩对照.html) · [验收和未测项](reports/glance/验收.md) · [来源与许可](reports/glance/功能与来源.md) · [操作说明](PLAY.txt)。2026-12-15 本地内部试玩，记录见《工作日志.md》和 reports。
+
+## 首轮桌面包留档 · 以下双击和查询方式仅适用于旧包
+
 打开后，灵伴住在桌角。需要一起工作时可以钉住用量卡，想回窗边就双击它。
 
 1. 本机双击 [Lingban.exe](builds/desktop/lingban-harbor/Lingban.exe)。换个目录时把 [整个 ZIP](builds/desktop/Lingban-Desktop.zip) 解压到新的可写目录，保留同级文件及 bin。

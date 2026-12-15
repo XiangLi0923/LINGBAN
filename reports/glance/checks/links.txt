@@ -1,0 +1,21 @@
+PASS start with no optional providers
+PASS malformed key never saved
+PASS opt in with mock vault
+PASS no duplicate credential
+PASS DPAPI encrypt
+PASS no plaintext inside preferences
+PASS restore local choices and credential reference
+PASS cannot claim revoke if vault refuses
+PASS revoke preserves separate channels
+PASS past reminder quiet
+PASS zero and currencies as money, not percent
+PASS reject incomplete/unknown amount
+PASS reject incomplete/unknown amount
+PASS reject incomplete/unknown amount
+PASS reject incomplete/unknown amount
+PASS reject incomplete/unknown amount
+PASS negative temperature and snow
+PASS no invented weather
+PASS damaged work archive stops access
+PASS dedup and throttle
+PASS revoke while fetching discards late result

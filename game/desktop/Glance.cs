@@ -64,11 +64,16 @@ internal sealed class Glance : Form
         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.ClearTypeGridFit;
         using(var path=Pocket.Round(1,1,322,209,16))using(var pen=new Pen(Color.FromArgb(94,143,122),1.5f))g.DrawPath(pen,path);
         var u=pet.Quota;
-        Say(g,"Codex  ·  账号额度",Color.White,15,9,154,26,15,true);
-        Say(g,pet.Reading?"正在更新…":!pet.CodexOn?"已关闭":u.Checked==default(DateTime)?"尚未读取":(u.Rows.Count>0?"更新 ":"查询 ")+u.Checked.ToString("HH:mm:ss"),Mist,179,10,109,25,12);
+        bool money=pet.MoneyFirst;
+        var bal=pet.Money;
+        Say(g,money?"DeepSeek  ·  余额":"Codex  ·  账号额度",Color.White,15,9,152,26,15,true);
+        Say(g,money?bal.Time:pet.Reading?"正在更新…":!pet.CodexOn?"已关闭":u.Checked==default(DateTime)?"尚未读取":(u.Rows.Count>0?"更新 ":"查询 ")+u.Checked.ToString("HH:mm:ss"),Mist,164,10,123,25,12);
         Say(g,"×",hover==3?Sand:Mist,285,6,30,30,19,true,true);
         if(hover==4)Box(g,Sea,12,39,300,92,8);
-        if(pet.CodexOn&&u.Rows.Count>0&&!u.Expired){
+        if(money){
+            Say(g,bal.Stale?"余额已过期":bal.Text,Sand,16,45,293,34,17,true);
+            Say(g,bal.Last.Ok?"API 余额   ·   "+bal.Last.Note:"打开官方平台 ↗",Mint,16,84,292,32,13);
+        }else if(pet.CodexOn&&u.Rows.Count>0&&!u.Expired&&(DateTime.Now-u.Checked).TotalMinutes<5){
             for(int i=0;i<u.Rows.Count;i++){
                 var r=u.Rows[i];int y=40+i*46;
                 Say(g,r.Label+"  已用 "+r.Percent,Color.White,15,y,157,23,14,true);
@@ -82,7 +87,7 @@ internal sealed class Glance : Form
             Say(g,!pet.CodexOn?"已停止读取 Codex":pet.Reading?"正在向本机 Codex 查询…":u.Expired?"已过重置时间":u.Status,Sand,16,48,294,34,16,true);
             Say(g,"打开官方用量页  ↗",Mint,16,85,289,31,13);
         }
-        Say(g,pet.Gist,Mist,16,132,292,25,13);
+        Say(g,pet.WorkLine==""?pet.Gist:pet.WorkLine,Mist,16,132,292,25,13);
         Box(g,hover==1?Sand:Mint,16,164,141,34,11);
         Box(g,hover==2?Color.FromArgb(50,107,92):Sea,166,164,142,34,11);
         Say(g,"进入浮光岛",Lake,16,164,141,34,14,true,true);

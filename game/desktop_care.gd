@@ -5,7 +5,7 @@ func _initialize():
 	var dir=OS.get_environment("LINGBAN_DATA_PATH")
 	var op=OS.get_environment("LINGBAN_CARE")
 	var token=OS.get_environment("LINGBAN_REPLY")
-	if dir.is_empty() or op not in ["status","pet","feed"] or token.length()!=32 or not token.is_valid_hex_number(false):
+	if dir.is_empty() or op not in ["status","pet","feed","wash"] or token.length()!=32 or not token.is_valid_hex_number(false):
 		quit(2)
 		return
 	if DirAccess.make_dir_recursive_absolute(dir)!=OK:
@@ -26,7 +26,7 @@ func _initialize():
 	var block=s.snack_objection(now)
 	var fur=Color.from_string(s.data.color,Color("90baa7")) if s.data.created else Color("90baa7")
 	var summary={"ok":result.ok,"text":result.text,"care":s.data.care,"block":block,
-		"fur":"#"+fur.to_html(false),"form":s.data.form,
+		"fur":"#"+fur.to_html(false),"form":s.data.form,"well":s.wellness(now),
 		"until":ceili(s.data.snack_at+s.FULL_SECONDS) if s.full(now) else 0,
 		"available":not s.newer and (s.load_notice.is_empty() or s.sequence>0)}
 	var f=FileAccess.open(dir.path_join(token+".reply"),FileAccess.WRITE)

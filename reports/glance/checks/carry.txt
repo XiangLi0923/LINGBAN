@@ -1,0 +1,17 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS 0.11 resident and lit route
+PASS pre-adoption feed persisted
+PASS reopen before import
+PASS import existing partner into isolated directory
+PASS reopen after import
+PASS one carry-over and fullness
+PASS route and lamp unchanged
+PASS letters and garden unchanged
+PASS no duplicate merge
+PASS refusal before five minutes
+PASS next meal after five minutes
+PASS source slot 0 unchanged
+PASS source slot 1 unchanged
+PASS newer version protected
+FAILURES 0

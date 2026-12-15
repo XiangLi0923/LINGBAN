@@ -13,6 +13,9 @@ internal sealed class Pocket : IDisposable
     public float Dpi=1;
     public bool Badge=true,Quiet;
     public float Meter=-1;
+    public double Wash=-1;
+    public int Stage;
+    public int SafeLeft=4,SafeRight=Width-4;
     public float Scale{get{return Dpi*Dip/80f;}}
     public const int Width=368, Height=280, X=184, Y=258;
     public string Form="base";
@@ -115,6 +118,8 @@ internal sealed class Pocket : IDisposable
         }
         Stroke(g,ink,8,-11,51,-5,54,5,54,11,51);
         Stroke(g,red,5,-11,51,-5,54,5,54,11,51);
+        if(Stage>0)Stroke(g,gold,1.6f,-10,52,-5,55,5,55,10,52);
+        if(Stage>1)Stroke(g,gold,1.5f,-19,55,-18,58);
         Oval(g,gold,0,56,8,8,1.5f);Oval(g,milk,-1,54,3,2);Oval(g,ink,0,58,2,2);
         s=g.Save();
         g.TranslateTransform(0,48+(asleep?3:0));g.RotateTransform(asleep?-10:(float)Tilt);
@@ -166,7 +171,22 @@ internal sealed class Pocket : IDisposable
         g.TranslateTransform(0,-80);
         Body(g);
         g.Restore(s);
-        if(Badge&&Bite<0&&!Dragged&&Words==""){
+        if(Wash>=0){
+            for(int i=0;i<8;i++){
+                float v=(float)((Wash*.52+i*.27)%1),h=(float)Math.Sin(i*10+v);
+                float x=cx+sc*24*h,y=bottom-sc*(28+v*48),r=sc*(4+i%4);
+                Oval(g,Color.FromArgb(155,147,237,242),x,y,r*2,r*2);
+                using(var rim=new Pen(milk,sc))g.DrawEllipse(rim,x-r,y-r,r*2,r*2);
+                Oval(g,Color.White,x-r*.4f,y-r*.45f,sc*2,sc*2);
+            }
+            float tx=cx+(float)Math.Cos(Wash*7)*sc*13,ty=bottom-39*sc;
+            using(var wipe=Round(tx-11*sc,ty-5*sc,22*sc,12*sc,3*sc))
+            using(var rim=new Pen(ink,sc)){
+                g.FillPath(Brushes.Honeydew,wipe);g.DrawPath(rim,wipe);
+                Stroke(g,tint,sc*2,tx-9*sc,ty+3*sc,tx+9*sc,ty+3*sc);
+            }
+        }
+        if(Badge&&Bite<0&&Wash<0&&!Dragged&&Words==""){
             float r=9*Dpi,bx=cx+26*sc+3*Dpi,by=bottom-10*sc;
             Oval(g,Html("#153F3C"),bx,by,r*2.25f,r*2.25f);
             using(var p=new Pen(milk,Dpi))g.DrawEllipse(p,bx-r,by-r,2*r,2*r);
@@ -191,8 +211,8 @@ internal sealed class Pocket : IDisposable
             using(var brush=new SolidBrush(Heart?Color.FromArgb(240,91,103):gold))
                 g.DrawString(Heart?"♥":Dragged?"♫":"✦",font,brush,cx+23*sc,bottom-78*sc);
         if(Words.Length>0)using(var small=new Font("Microsoft YaHei UI",13*Dpi,FontStyle.Bold,GraphicsUnit.Pixel)){
-            float w=Math.Min(354,g.MeasureString(Words,small).Width+26),h=32*Dpi;
-            float x=Math.Max(4,Math.Min(Width-4-w,cx-w/2));
+            float w=Math.Min(SafeRight-SafeLeft,g.MeasureString(Words,small).Width+26),h=32*Dpi;
+            float x=Math.Max(SafeLeft,Math.Min(SafeRight-w,cx-w/2));
             float y=Math.Max(1,Y-85*sc-h-13);
             using(var path=Round(x,y,w,h,14))
             using(var rim=new Pen(gold,1))

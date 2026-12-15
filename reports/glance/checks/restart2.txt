@@ -1,0 +1,4 @@
+PASS care service
+Dpi 1.25 feet {X=1706,Y=952}
+PASS restart keeps care, wash and stage
+PASS restart restores position

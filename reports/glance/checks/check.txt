@@ -1,0 +1,193 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS empty name is rejected
+PASS create companion
+PASS chat suggestions require confirmation
+PASS negative preference is not learned as positive
+PASS repeated preference is idempotent
+PASS evolution waits for an outing
+PASS confirmed nature changes autonomous route
+PASS clock rollback and short absence produce no event
+PASS elapsed time produces a recorded event
+PASS reconciliation does not duplicate outcomes
+PASS style changes wording while preserving facts
+PASS evolution preview does not apply automatically
+PASS appearance restore preserves history
+PASS forgetting stops preference without rewriting events
+PASS workshop produces a distinct outcome
+PASS long absence is capped at three events
+PASS third event uses recorded past experience
+PASS save first snapshot
+PASS save second snapshot
+PASS reload preserves the complete state
+PASS interrupted latest write falls back to valid snapshot
+PASS two garden phrases yield different uncommitted candidates
+PASS negation and mixed intent stay unconfirmed
+PASS automatic visits unlock after a shared moment
+PASS direct invitation leaves a shared memory without changing the plot
+PASS confirmed intent points to a shared moment
+PASS without ongoing permission a companion does not self-start
+PASS clock rollback and an incomplete slot do not start an action
+PASS online self-start uses the confirmed preference
+PASS plot mutation waits until action completion
+PASS clock rollback and an incomplete slot do not start an action
+PASS online self-start uses the confirmed preference
+PASS plot mutation waits until action completion
+PASS identical scene and shared history diverge when only the confirmed memory changes
+PASS journal reports the actual before and after
+PASS forgetting preserves the existing trace
+PASS delegation uses the recent action once preference is removed
+PASS growth leaves new shoots and a finished task yields to another plot
+PASS pausing permission stops new automatic activities
+PASS long absence applies three chronological actions at most
+PASS reopening the same timestamp does not catch up twice
+PASS garden plot and action record save together
+PASS reopen restores plants, stones and their ledger
+PASS synthetic V0.1 snapshot prepared
+PASS old name, appearance and style import into an unopened garden
+PASS legacy journey finishes once and is marked as legacy
+PASS new progress writes to a separate directory
+PASS two damaged files create an independent recovery prefix
+PASS recovery progress can be written
+PASS reopening resumes recovery while preserving damaged originals
+PASS watering and keepsakes wait for the corresponding plant stage
+PASS questions recall recorded facts and reasons without rewriting memory
+PASS watering reserves one joint activity and waits for completion
+PASS watering preserves the actual shared before and after
+PASS a watered plot gives the companion a reason to revisit
+PASS the actual bloom becomes the subject of recall
+PASS autonomous actions leave the shared keepsake choice to the player
+PASS one flower is kept while the plot can begin a new cycle
+PASS repeated completion cannot duplicate the keepsake
+PASS the new cycle and cottage keepsake survive reopening
+PASS a V0.2 companion retains its garden, color and confirmed memory
+PASS a V0.2 action in progress completes once after import
+PASS import does not write into the old version
+PASS resident invitation waits until the garden has a shared introduction
+PASS the same resident and scene suggest different activities for different confirmed intentions
+PASS one invitation reserves arrival and cannot skip the greeting
+PASS reopening an arrival completes only the greeting and never chooses an activity for the player
+PASS an unanswered visit blocks autonomous catch-up without punishment or invented activities
+PASS the resident visit excludes concurrent action garden_water
+PASS the resident visit excludes concurrent action garden_press
+PASS the resident visit excludes concurrent action garden_observe
+PASS the resident visit excludes concurrent action garden_delegate
+PASS the resident visit excludes concurrent action depart
+PASS the resident visit excludes concurrent action pet
+PASS an unsupported joint activity cannot consume a waiting visit
+PASS a joint leaf bookmark changes its own object and leaves plants and stones intact
+PASS repeated completion cannot duplicate a visit object or ledger entry
+PASS the next invitation has a short pause and its suggestion remembers the completed object
+PASS resident follow-ups read actual facts and reasons without writing new memories
+PASS a returning resident greets using an object that actually exists
+PASS stone art has a distinct persistent effect and never moves the existing path stones
+PASS repeating a completed craft is described as revisiting the existing object
+PASS declining an activity records a real goodbye and preserves both completed objects
+PASS resident history and separate objects survive reload
+PASS malformed resident data is rejected at the save boundary
+PASS malformed waiting data cannot dereference a missing plan
+PASS V0.3 migration preserves keepsakes and creates an unvisited resident state
+PASS an in-flight V0.3 action completes exactly once after migration
+PASS V0.3 import writes only the new copy
+PASS confirmed interest alone cannot invent a wish or supporting experiences
+PASS repeating the same observation is not two different supporting experiences
+PASS different real experiences produce a read-only proposal with concrete supporting records
+PASS an unaccepted wish cannot start online or during offline catch-up
+PASS the most recent eligible experiences can suggest the path collection
+PASS confirmed interest orders only the candidates supported by actual experiences
+PASS the current confirmed garden intention takes precedence among eligible wishes
+PASS later suppresses all current proposals without granting permission or erasing history
+PASS postponing persists across reopening
+PASS a later actual experience can make room for a new proposal while preserving past records
+PASS an outdated proposal cannot start a changed plan
+PASS wish acceptance cannot silently grant standing autonomous permission
+PASS a one-off acceptance starts one action without changing the ongoing permission
+PASS an accepted wish resumes once offline and preserves its one-off authorization
+PASS reopening again cannot duplicate an already completed collection
+PASS putting away a collection preserves ownership and its actual history
+PASS display controls cannot materialize an uncollected object
+PASS a solo result uses the actual solo perspective rather than claiming a shared outing
+PASS malformed wish visibility is rejected at the save boundary
+PASS V0.4 import preserves a waiting resident and does not pretend old garden objects are new home collections
+PASS real V0.4 ledger entries can support wishes without writing into their source
+PASS five completed objects gain exact origins without being automatically favorited
+PASS craft participation is not mislabeled as an observation
+PASS a real object can be kept: leaf
+PASS a real object can be kept: stone
+PASS a real object can be kept: flower
+PASS a real object can be kept: leafnote
+PASS a real object can be kept: stoneart
+PASS repeated pinning does not duplicate a favorite
+PASS revisiting an existing garden object cannot replace its creation memory
+PASS a new flower page updates the object while the old favorite retains its original event
+PASS different flower memories can occupy separate favorite pages
+PASS the six-page limit refuses a new favorite without displacing an existing page
+PASS object origins and favorite snapshots survive rotation of the recent ledger
+PASS removing a bookmark changes neither objects nor current action records
+PASS named-object questions recall its own origin instead of the latest unrelated action
+PASS object and favorite archives persist across reopening after the ledger rotates
+PASS duplicate saved favorite identities are rejected
+PASS an object archive cannot claim an unrelated action as its origin
+PASS fractional memory identities are rejected at the save boundary
+PASS V0.5 object ownership migrates without affecting existing play: false
+PASS retained V0.5 action facts reconstruct object origins without inventing favorites
+PASS old V0.5 source stays byte-for-byte unchanged
+PASS V0.5 object ownership migrates without affecting existing play: true
+PASS an old object without its actual source keeps an honest unavailable origin
+PASS old V0.5 source stays byte-for-byte unchanged
+PASS home, garden, and plaza illustrations load in the normal game
+PASS normal create button works
+PASS normal chat shows candidates and a skip action
+PASS mini-game window receives the keyboard alternative
+PASS normal mini-game completes through button signals
+PASS normal garden buttons start an observation
+PASS normal shared observation unlocks the consent button
+PASS skipping a candidate leaves no durable intent
+PASS normal consent triggers a timed autonomous visit
+PASS write failure rolls back the plot and keeps the pending action retryable
+PASS normal retry persists ordered stones and unlocks growth once
+PASS opening normal preview leaves durable appearance unchanged
+PASS normal confirmation applies growth shaped by the new intent
+PASS returning through normal navigation preserves ordered stones
+PASS normal journal displays the actual action and reasons
+PASS normal UI progress survives reopening
+PASS normal wildflower route plants a marker and leaves stones scattered
+PASS continuing in the same garden grows visible shoots
+PASS normal watering opens an activity before committing a plot change
+PASS leaving a partially completed watering session has no durable effect
+PASS the watering window receives its keyboard action
+PASS the watering window receives its keyboard action
+PASS the watering window receives its keyboard action
+PASS failed watering save retains the completed activity for an explicit retry
+PASS retry commits exactly one completed watering session
+PASS normal watering completion produces a watered plot
+PASS normal revisit opens flowers and offers a shared keepsake
+PASS the home follow-up quotes the latest recorded decision
+PASS normal keepsake button leaves a flower page and a new cycle
+PASS the complete watering to keepsake UI loop reloads correctly
+PASS normal invitation starts the resident's visible arrival before choices appear
+PASS resident choice controls are exposed while conflicting activities are disabled
+PASS a failed resident choice save leaves the visitor waiting for a retry
+PASS the visible recommended activity starts through the narrow touch input path
+PASS returning home shares the actual resident activity
+PASS the next normal visit acknowledges its previous craft and suggests the other
+PASS the complete normal resident loop survives reopening
+PASS normal goodbye restores garden controls while the short re-invitation pause remains
+PASS normal home shows a concrete wish and its existing supporting events
+PASS isolated failure fixture can be written before testing save rollback
+PASS failed acceptance save rolls back the plan and keeps the wish available
+PASS normal one-off choice starts only this wish and lets the player stay home
+PASS collection completion rolls back cleanly when the actual save fails
+PASS retry completes the pending wish once
+PASS home recall names the real collection and solo perspective
+PASS the normal collection and its display choice reload correctly
+PASS accepting the shared wish takes the normal UI into the garden
+PASS completed finite wishes stop prompting and remember whether the player joined
+PASS clicking the window collection opens its own factual memory and participation mode
+PASS a failed pin save leaves the memory readable and unpinned for retry
+PASS retry keeps the memory exactly once through the normal dialog
+PASS the normal journal opens the kept page with its exact original fact
+PASS removing the final favorite shows a readable empty album
+PASS the garden object's touch path recalls its own meeting rather than a home collection
+PASS the normal add-remove-add album flow survives reopening
+CHECK RESULT passed=190 failed=0

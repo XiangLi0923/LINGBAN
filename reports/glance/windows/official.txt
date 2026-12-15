@@ -1,0 +1,10 @@
+PASS care service
+Dpi 1.25 feet {X=1833,Y=1002}
+PASS Windows hit opaque face
+PASS Windows transparent pixel skips our HWND
+PASS pass over stays closed
+PASS 370 ms opens without activation
+PASS move to card across gap
+PASS query returned
+Official windows 2 · 官方返回
+PASS real signed client data by hover, no click

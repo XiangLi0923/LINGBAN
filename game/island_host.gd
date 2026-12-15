@@ -24,6 +24,7 @@ func _input(event):
 
 func _ready() -> void:
 	qa_mode = "--qa" in OS.get_cmdline_user_args()
+	get_window().title="灵伴 · 浮光岛"
 	save_folder = OS.get_environment("LINGBAN_DATA_PATH")
 	if save_folder.is_empty():
 		save_folder = ProjectSettings.globalize_path("user://灵伴存档")

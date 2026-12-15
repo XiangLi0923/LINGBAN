@@ -1,0 +1,53 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+PASS initial 0
+PASS solution 0
+PASS initial 0
+PASS solution 0
+PASS initial 1
+PASS solution 1
+PASS initial 1
+PASS solution 1
+PASS initial 2
+PASS solution 2
+PASS initial 2
+PASS solution 2
+PASS initial 3
+PASS solution 3
+PASS initial 3
+PASS solution 3
+PASS initial 4
+PASS solution 4
+PASS initial 4
+PASS solution 4
+PASS initial 5
+PASS solution 5
+PASS initial 5
+PASS solution 5
+PASS 500 random puzzles
+LINGBAN ISLAND READY 0.11.0 places=5
+PASS blocked unsolved
+PASS undo
+PASS connected 0
+PASS save night 0
+PASS blocked unsolved
+PASS connected 1
+PASS save night 1
+PASS blocked unsolved
+PASS connected 2
+PASS save night 2
+PASS blocked unsolved
+PASS connected 3
+PASS save night 3
+PASS blocked unsolved
+PASS connected 4
+PASS save night 4
+PASS blocked unsolved
+PASS connected 5
+PASS save night 5
+PASS freeplay
+PASS ask each time
+PASS corrected
+PASS wind
+PASS wind save
+TIDE FAILURES 0

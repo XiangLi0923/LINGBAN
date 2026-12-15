@@ -50,6 +50,7 @@ var age = 0.0
 var star = Vector2.ZERO
 var carry = false
 var snack=-1.0
+var washing=-1.0
 var dish=Vector2.ZERO
 var seat=Vector2.ZERO
 var reject=""
@@ -183,6 +184,13 @@ func burst(p):
 func _process(delta):
 	if not visible or suspended: return
 	snack_tick(delta)
+	if washing>=0:
+		washing+=delta
+		if washing>=2.16:
+			washing=-1
+			if perform("wash"):
+				burst(foot-Vector2(0,145))
+				speak("擦干净啦，连铃铛也亮了。")
 	if held.begins_with("water"): watering_time+=delta
 	if panel=="dock": pier.tick(self,delta)
 	if panel=="duet": duet.update(delta,host.chimes)
@@ -190,7 +198,7 @@ func _process(delta):
 	life -= delta
 	jump = maxf(0,jump-delta)
 	idle += delta
-	if d.created and not e.seen and e.phase=="returned" and not shown and panel in ["","travel"] and round_id<0 and not carry and snack<0:
+	if d.created and not e.seen and e.phase=="returned" and not shown and panel in ["","travel"] and round_id<0 and not carry and snack<0 and washing<0:
 		choice = Echo.ROUTES.find(e.core)
 		panel = "post"
 		shown = true
@@ -241,6 +249,11 @@ func _notification(what):
 
 func _input(event):
 	if not visible or suspended or not event is InputEventKey or not event.pressed or event.echo: return
+	if washing>=0:
+		if event.keycode==KEY_ESCAPE:
+			washing=-1
+			speak("毛巾先放这儿。")
+		return
 	if snack>=0:
 		if event.keycode==KEY_ESCAPE:
 			snack=-1
@@ -281,7 +294,16 @@ func _input(event):
 		action("close")
 
 func _gui_input(event):
-	if snack>=0: return
+	if snack>=0 or washing>=0:
+		if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+			if zones.has("desktop") and zones.desktop.has_point(event.position):
+				get_tree().quit()
+			elif zones.has("cancel_care") and zones.cancel_care.has_point(event.position):
+				snack=-1
+				washing=-1
+				goal=foot
+				speak("先收好，等会儿再说。")
+		return
 	if not (event is InputEventMouseMotion or event is InputEventMouseButton): return
 	if suspended: return
 	pointer=event.position
@@ -310,7 +332,10 @@ func _gui_input(event):
 				else: speak("点一下果冻就可以啦。")
 			return
 		idle=0
-		if key=="food": action(key)
+		# Keep the food hit zone until release, even when both arrive in one frame.
+		if key=="food":
+			carry=true
+			held=""
 		elif key!="":
 			held=key
 			watering_time=0
@@ -381,6 +406,24 @@ func action(key):
 		"games":
 			panel="games"
 			life=0
+		"care":
+			panel="care"
+			life=0
+		"wipe":
+			panel=""
+			if host.game.wellness(host._now()).clean==100:
+				speak("脸已经干净啦。")
+				return
+			washing=0
+			goal=foot
+			jump=0
+			speak("先擦擦耳朵后面……")
+		"snack":
+			panel=""
+			offer_snack()
+		"stroke":
+			panel=""
+			action("pet")
 		"import":
 			host._choose_legacy()
 			var picker=host.ui.root.get_child(-1)
@@ -404,7 +447,7 @@ func action(key):
 				burst(foot-Vector2(0,124))
 				speak("我叫%s！想尝尝草莓果冻。"%d.name)
 		"home","garden","square": change(key)
-		"food": carry=true
+		"food": offer_snack()
 		"play","wind":
 			wind=key=="wind"
 			streak=0
@@ -580,6 +623,15 @@ func _paint():
 	draw_set_transform(Vector2.ZERO)
 	if snack>=2.2 and not host.world.still: lift=absf(sin(snack*10))*7
 	actor(foot-Vector2(0,lift),frame,(250 if not running else 224)+sin(t*2.7)*3,goal.x<foot.x)
+	if washing>=0:
+		for i in 11:
+			var a=fmod(washing*.6+i*.27,1)
+			var spot=foot+Vector2(73*sin(i*10+a),-72-a*161)
+			draw_circle(spot,6+i%4*3,Color("7adbd88a"))
+			draw_arc(spot,6+i%4*3,0,TAU,24,PAPER,2,true)
+		var towel=foot+Vector2(54*sin(washing*7),-116+12*cos(washing*7))
+		box(Rect2(towel-Vector2(33,15),Vector2(66,39)),Color("c1eee2"),INK,12)
+		draw_line(towel-Vector2(24,4),towel+Vector2(24,-4),TEAL,3)
 	if snack>=0:
 		var bite=clampf((snack-2.18)/1.67,0,1)
 		var grab=smoothstep(1.48,2.2,snack)
@@ -629,7 +681,7 @@ func _paint():
 		var labels=["吃饱了" if host.game.full(host._now()) else "喂果冻","点星星" if host.world.still else "接星星","花园","广场","图册","小屋"]
 		if room!="home" and panel=="" and OS.get_environment("LINGBAN_HOUSE")=="1": pill("desktop","回桌面  F10",405,51,166)
 		if room=="home":
-			pill("","相处  %d"%int(d.care),571,51,133)
+			pill("care","照料  ·  "+host.game.wellness(host._now()).name,574,51,165,TEAL)
 			if panel=="" and OS.get_environment("LINGBAN_HOUSE")=="1": pill("desktop","回桌面  F10",777,51,166)
 		box(Rect2(350,697,580,95),WOOD,Color("c3955f"),28)
 		for i in 6:
@@ -648,6 +700,11 @@ func _paint():
 		var width=clampf(lines.length()*19+44,160,495)
 		pill("",lines,clampf(foot.x,width*.5+10,1270-width*.5),foot.y-259,width,PAPER,INK,49)
 	if room=="home" and d.created and d.square.home!="" and round_id<0: pier.window(self)
+	if snack>=0 or washing>=0:
+		var desk=zones.get("desktop")
+		zones.clear()
+		if desk!=null: zones.desktop=desk
+		pill("cancel_care","收起毛巾" if washing>=0 else "收起点心",1084,731,168)
 	if carry: pudding(pointer,55)
 	if not host.world.still:
 		for s in sparks: glow(s[0],s[2]*9)
@@ -715,7 +772,22 @@ func overlay():
 	var route=Echo.ROUTES[choice]
 	var place=Echo.PLACE[route]
 	var busy=e.phase in ["flying","paused"]
-	if panel=="games":
+	if panel=="care":
+		var w=host.game.wellness(host._now())
+		box(Rect2(253,127,774,546),PAPER,GOLD,24)
+		text("照料手记   ·   "+w.name,640,194,34,INK,486,true)
+		pill("close","回小屋",920,181,132)
+		actor(Vector2(446,493),2 if w.joy>=85 else 0,234)
+		for i in 3:
+			var y=296+i*65
+			text(["饱腹","清洁","心情"][i],625,y,22,INK,96)
+			text(["刚吃饱" if w.full else "可以吃点心","%d / 100"%w.clean,w.mood][i],819,y,24,TEAL,228)
+			draw_line(Vector2(578,y+30),Vector2(923,y+30),Color("e1c39b"),2)
+		text("相处 %d 次     ·     "%int(d.care)+("下次试试"+w.next if w.stage<2 else w.next),640,522,21,INK,680)
+		pill("stroke","摸摸头",417,599,174,TEAL)
+		pill("snack","吃饱了" if w.full else "喂果冻",640,599,174,WOOD if w.full else TEAL)
+		pill("wipe","已经干净" if w.clean==100 else "洗洗脸",863,599,174,WOOD if w.clean==100 else TEAL)
+	elif panel=="games":
 		box(Rect2(248,99,784,602),PAPER,GOLD,26)
 		text("浮光岛  ·  更多玩法",640,168,38,INK,570,true)
 		pill("close","返回",944,154,112)
@@ -795,7 +867,7 @@ func overlay():
 		box(Rect2(172,103,936,594),PAPER,GOLD,15)
 		var photo=Rect2(194,125,550,550)
 		art(choice,photo)
-		text("浮 岛 邮 局     /     0%d"%(choice+1),920,205,18,TEAL)
+		text("浮 光 岛 邮 局     /     0%d"%(choice+1),920,205,18,TEAL)
 		text(place,920,279,45,INK,305,true)
 		var story=Echo.FOUND[route].replace("。","。\n").split("\n",false)
 		for i in story.size(): text(story[i],920,353+i*34,20,INK,305)

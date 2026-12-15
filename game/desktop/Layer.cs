@@ -4,7 +4,6 @@ using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using System.ComponentModel;
-using Portrait=Pocket;
 
 // ULW_ALPHA lets Windows hit-test the actual nonzero pixels, including moving paws.
 internal abstract class Layer : Form
@@ -32,7 +31,7 @@ internal abstract class Layer : Form
         AutoScaleMode=AutoScaleMode.None;
         ShowInTaskbar=false;TopMost=true;
         StartPosition=FormStartPosition.Manual;
-        var size=new Size(Portrait.Width,Portrait.Height);
+        var size=new Size(Pocket.Width,Pocket.Height);
         ClientSize=size;
         dc=CreateCompatibleDC(IntPtr.Zero);
         IntPtr pixels;
@@ -49,7 +48,7 @@ internal abstract class Layer : Form
         get{var cp=base.CreateParams;cp.ExStyle|=0x80000|0x80|0x8000000;return cp;}
     }
     protected override bool ShowWithoutActivation{get{return true;}}
-    protected void Draw(Portrait portrait)
+    protected void Draw(Pocket portrait)
     {
         using(var g=Graphics.FromImage(surface)){g.Clear(Color.Transparent);portrait.Paint(g);}
         Point where=Location,origin=Point.Empty;

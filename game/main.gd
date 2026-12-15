@@ -501,7 +501,8 @@ func _toggle_collection(item: String) -> void:
 
 func _offer_food(food: String) -> void:
 	if ui.has("island"):
-		ui.island.restore()
+		ui.island.show()
+		ui.island.change("home")
 		ui.island.offer_snack(food)
 	else:
 		_act("feed", {"food":food})

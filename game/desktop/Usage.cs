@@ -4,6 +4,7 @@ using System.Text;
 using System.IO;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Threading;
 using System.Web.Script.Serialization;
 using Map = System.Collections.Generic.Dictionary<string,object>;
 
@@ -33,7 +34,7 @@ internal sealed class Usage
         s.WorkingDirectory=Environment.GetFolderPath(Environment.SpecialFolder.System);
         return s;
     }
-    static string OfficialClient()
+    static string OfficialClient(CancellationToken cancel)
     {
         // Use only the installed, publisher-signed app, never a project-relative command.
         const string script = @"$ErrorActionPreference='Stop'
@@ -47,6 +48,7 @@ if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match '(^|, )O=\x22?
         var probe=Pipe(ps,"-NoLogo -NoProfile -NonInteractive -Command \""+script.Replace("\r","").Replace("\n",";")+"\"");
         probe.EnvironmentVariables["PSModulePath"]=Path.Combine(Path.GetDirectoryName(ps),"Modules");
         using(var p=Process.Start(probe))
+        using(cancel.Register(()=>Stop(p)))
         {
             p.StandardInput.Close();
             p.BeginErrorReadLine();
@@ -95,39 +97,48 @@ if($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match '(^|, )O=\x22?
     }
     static Map Response(Process p,int id,Stopwatch clock)
     {
+        const int Deadline=23500;
         var json=new JavaScriptSerializer();
-        while(clock.ElapsedMilliseconds<14000)
+        while(clock.ElapsedMilliseconds<Deadline)
         {
             var read=p.StandardOutput.ReadLineAsync();
-            if(!read.Wait(Math.Max(1,14000-(int)clock.ElapsedMilliseconds))||read.Result==null)break;
+            if(!read.Wait(Math.Max(1,Deadline-(int)clock.ElapsedMilliseconds))||read.Result==null)break;
             var msg=json.DeserializeObject(read.Result) as Map;
             if(msg!=null && !msg.ContainsKey("method") && Get(msg,"id") is int && (int)msg["id"]==id)
                 return Get(msg,"result") as Map;
         }
         return null;
     }
-    public static Usage Fetch()
+    public static Usage Fetch(CancellationToken cancel=default(CancellationToken))
     {
         var u=new Usage{Status="无法读取，请查看官网"};
         try{
-            string client=OfficialClient();
+            cancel.ThrowIfCancellationRequested();
+            string client=OfficialClient(cancel);
+            cancel.ThrowIfCancellationRequested();
             if(client==null){u.Status="未找到可验证的本机 Codex";return u;}
             using(var p=Process.Start(Pipe(client,"app-server")))
+            using(cancel.Register(()=>Stop(p)))
             {
                 try {
                     p.BeginErrorReadLine();
                     var clock=Stopwatch.StartNew();
-                    var writer=p.StandardInput;
+                    // The desktop host can choose UTF-8 with a BOM. A JSON-RPC line must start with '{'.
+                    var writer=new StreamWriter(p.StandardInput.BaseStream,new UTF8Encoding(false));
                     writer.AutoFlush=true;
+                    // .NET Framework enables AutoFlush before returning the process. If the
+                    // framework has emitted a preamble, end that line before the first RPC.
+                    if(p.StandardInput.Encoding.GetPreamble().Length!=0)writer.WriteLine();
                     writer.WriteLine(@"{""method"":""initialize"",""id"":1,""params"":{""clientInfo"":{""name"":""lingban_desktop"",""title"":""Lingban"",""version"":""0.11.0""}}}");
                     if(Response(p,1,clock)==null)return u;
+                    cancel.ThrowIfCancellationRequested();
                     writer.WriteLine(@"{""method"":""initialized"",""params"":{}}");
                     writer.WriteLine(@"{""method"":""account/rateLimits/read"",""id"":2}");
                     var result=Response(p,2,clock);
                     if(result!=null)return Parse(result);
-                    u.Status="未读到额度，请检查登录或网络";
+                    u.Status=clock.ElapsedMilliseconds>=23450?"查询超时，可打开官网":"未读到额度，请检查登录或网络";
                 }finally{
-                    try{p.StandardInput.Close();}catch{}
+                    try{p.StandardInput.BaseStream.Close();}catch{}
                     if(!p.WaitForExit(900))Stop(p);
                 }
             }

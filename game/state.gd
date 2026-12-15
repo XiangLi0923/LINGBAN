@@ -24,10 +24,27 @@ func fresh() -> Dictionary:
 		"style": "brief", "form": "base", "previous_form": "base", "evolved": false,
 		"memories": [], "events": [], "items": {}, "trip": {}, "next_event": 1, "garden": Garden.fresh(), "square": Square.fresh()}
 
+# Optional progress for version 8. Only real actions change these counters.
+func wellness(now:float) -> Dictionary:
+	var w=data.get("well",{"clean":80,"joy":55,"mask":0,"plays":0})
+	var stage=0
+	if int(w.mask)==7: stage=2 if w.plays>0 and data.care>=5 else 1
+	var next="摸摸头" if not (int(w.mask)&1) else "喂点心" if not (int(w.mask)&2) else "洗洗脸" if not (int(w.mask)&4) else "一起玩一局" if w.plays==0 else "相处满五次" if stage==1 else "围巾添了金边"
+	return {"clean":int(w.clean),"joy":int(w.joy),"stage":stage,"name":["初见","熟悉","默契"][stage],"next":next,
+		"mood":"雀跃" if w.joy>=85 else "开心" if w.joy>=65 else "自在","full":full(now)}
+
+func _bond(kind:String):
+	if not data.has("well"): data.well={"clean":80,"joy":55,"mask":0,"plays":0}
+	var w=data.well
+	w.mask=int(w.mask)|{"pet":1,"feed":2,"wash":4}.get(kind,0)
+	if kind=="play": w.plays=mini(9999,int(w.plays)+1)
+	w.clean=100 if kind=="wash" else maxi(0,int(w.clean)-{"play":12,"feed":18}.get(kind,0))
+	w.joy=mini(100,int(w.joy)+{"pet":6,"feed":9,"wash":7,"play":12}[kind])
+
 func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 	if now < 0:
 		now = Time.get_unix_time_from_system()
-	if kind != "create" and not data.created and not (args.get("desktop",false)==true and kind in ["feed","pet"]):
+	if kind != "create" and not data.created and not (args.get("desktop",false)==true and kind in ["feed","pet","wash"]):
 		return {"ok": false, "text": "先给灵伴一个名字吧。"}
 	if kind.begins_with("harbor."):
 		var candidate=data.duplicate(true)
@@ -36,7 +53,9 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 		data.harbor=candidate.harbor
 		return {"ok":true,"text":""}
 	if kind.begins_with("echo_"):
-		return Echo.act(data,kind,args,now)
+		var reply=Echo.act(data,kind,args,now)
+		if reply.ok and kind in ["echo_cross","echo_wind","echo_song"]: _bond("play")
+		return reply
 	if kind.begins_with("square_"):
 		var prior=data.square.duplicate(true)
 		var result = Square.act(data, kind, args)
@@ -47,7 +66,7 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 		return result
 	if kind.begins_with("garden_"):
 		return Garden.act(data, kind, args, now)
-	if kind in ["pet", "feed", "game", "depart"] and Garden.guest_here(data.garden, now):
+	if kind in ["pet", "feed", "wash", "game", "depart"] and Garden.guest_here(data.garden, now):
 		return {"ok": false, "text": "我陪小灰在花园，等我们说完下次见再来。"}
 	match kind:
 		"create":
@@ -63,19 +82,24 @@ func act(kind: String, args: Dictionary = {}, now: float = -1.0) -> Dictionary:
 				data.echo.interest = args.interest
 			data.style = "detail" if args.get("detail",false) else "brief"
 			Echo.note(data.echo,"相遇 · 你叫我%s。窗边从今天起有了两个位置。" % pet_name)
-		"pet", "feed":
+		"pet", "feed", "wash":
 			if not data.trip.is_empty():
 				return {"ok": false, "text": "等我回到家，再一起玩吧。"}
+			if kind=="wash" and wellness(now).clean==100:
+				return {"ok":false,"text":"脸已经干净啦。"}
 			if kind=="feed":
 				if full(now): return {"ok":false,"text":"已经饱啦，留着待会儿吃吧。"}
 				data.snack_at=now
+			_bond(kind)
 			if data.care == 0:
-				Echo.note(data.echo,"初次相处 · " + ("你摸了摸我的头。" if kind == "pet" else "你分给我第一口点心。"))
+				Echo.note(data.echo,"初次相处 · " + {"pet":"你摸了摸我的头。","feed":"你分给我第一口点心。","wash":"你擦掉了我耳朵后面的灰。"}[kind])
 			data.care = mini(int(data.care) + 1, 9999)
 		"calm_game":
+			_bond("play")
 			data.games=mini(int(data.games)+1,9999)
 			Echo.note(data.echo,"慢慢点亮五颗星 · 没有计时。")
 		"game":
+			_bond("play")
 			data.echo.best = maxi(int(data.echo.best),clampi(int(args.get("hits",0)),0,5))
 			if data.echo.first < 0:
 				data.echo.first = clampi(int(args.get("hits",0)),0,5)
@@ -364,6 +388,15 @@ func import_previous(folder: String) -> bool:
 	# The desk can be petted before the first visit. Keep those interactions exactly once.
 	if data.care>0:
 		previous.data.care=mini(9999,int(previous.data.care)+int(data.care))
+		if data.has("well"):
+			var w=data.well.duplicate(true)
+			if previous.data.has("well"):
+				var old=previous.data.well
+				w.mask=int(w.mask)|int(old.mask)
+				w.plays=old.plays
+				w.joy=mini(100,int(old.joy)+int(w.joy)-55)
+				if (int(data.well.mask)&4)==0: w.clean=maxi(0,int(old.clean)+int(w.clean)-80)
+			previous.data.well=w
 		if data.has("snack_at") and data.snack_at>previous.data.get("snack_at",0):
 			previous.data.snack_at=data.snack_at
 	data = previous.data
@@ -407,6 +440,12 @@ func _read_file(path: String, legacy_only: bool) -> Dictionary:
 func _valid(value: Variant) -> bool:
 	if not value is Dictionary:
 		return false
+	if value.has("well"):
+		if not value.well is Dictionary: return false
+		var bounds={"clean":100,"joy":100,"mask":7,"plays":9999}
+		for k in bounds:
+			var n=value.well.get(k)
+			if typeof(n) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(n) or n<0 or n>bounds[k] or int(n)!=n: return false
 	if value.has("snack_at") and (typeof(value.snack_at) not in [TYPE_INT,TYPE_FLOAT] or not is_finite(value.snack_at) or value.snack_at<0):
 		return false
 	var defaults = fresh()
