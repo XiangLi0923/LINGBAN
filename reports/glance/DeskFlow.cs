@@ -27,11 +27,39 @@ internal static class DeskFlow {
     static void Hover(Point p,double seconds){Call(pet,"Hover",p,seconds);}
     static bool Failed;
     static string mode;
+    static void InstalledPlaythrough(ContextMenuStrip tray, Form card, System.Windows.Forms.Timer tick, int visits)
+    {
+        tick.Start();
+        foreach(ToolStripItem item in tray.Items)
+            if(item.Text=="读取本机 Codex 额度"&&(bool)Get(pet,"CodexOn"))item.PerformClick();
+        for(int visit=1;visit<=visits;visit++){
+            Call(pet,"OpenCard");
+            Ok(card.Visible,"installed work card visit "+visit);
+            float scale=(float)Get(card,"ScaleBy");
+            Act(card,(int)(80*scale),(int)(451*scale));
+            Until(()=>{
+                var child=(Process)Get(pet,"house");
+                if(child==null||child.HasExited)return false;
+                child.Refresh();
+                return child.MainWindowHandle!=IntPtr.Zero;
+            },15000,"installed build launched island visit "+visit);
+            Console.Out.Flush();
+            Until(()=>!(bool)Get(pet,"InHouse")&&pet.Visible&&!(bool)Get(pet,"busy"),240000,"island closed and desktop returned visit "+visit);
+        }
+        Call(pet,"OpenCard");
+        float exitScale=(float)Get(card,"ScaleBy");
+        Act(card,(int)(326*exitScale),(int)(451*exitScale));
+        Ok(!pet.Visible,"exit via installed work card");
+    }
     static void Run(){
         var tray=(ContextMenuStrip)Get(pet,"menu");
         var card=(Form)Get(pet,"card");var glance=(Form)Get(pet,"glance");
         var tick=(System.Windows.Forms.Timer)Get(pet,"tick");
         Until(()=>!(bool)Get(pet,"busy"),18000,"care service");
+        if(mode=="installed-play"||mode=="installed-reopen"){
+            InstalledPlaythrough(tray,card,tick,mode=="installed-play"?2:1);
+            return;
+        }
         Pause(180);
         tick.Stop();
         var feet=(Point)Get(pet,"Feet");var art=Get(pet,"art");

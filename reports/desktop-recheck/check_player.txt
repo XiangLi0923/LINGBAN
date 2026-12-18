@@ -1,0 +1,34 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+OpenGL API 3.3.0 NVIDIA 617.71 - Compatibility - Using Device: NVIDIA - NVIDIA GeForce RTX 4060 Laptop GPU
+
+LINGBAN ISLAND READY 0.11.0 places=5
+PASS exclude dusk
+PASS exclude starlight
+PASS exclude world
+PASS exclude companion
+PASS exclude journey
+PASS exclude watering
+PASS exclude sprites
+PASS prototype poses stripped
+PASS keyboard can return to the name field after tabbing out
+PASS home connects
+PASS sound changes from its startup setting
+PASS sound restores its startup setting
+PASS escape cancels snack
+PASS single fast tap on food
+PASS tap meal delivered exactly once
+PASS escape cancels wash
+PASS shared bond
+PASS three available
+PASS keyboard move
+PASS holding arrow keeps moving in star games
+PASS wind score
+PASS calm finished
+PASS ferry return
+PASS recall 0
+PASS recall 1
+PASS recall 2
+PASS recall 3
+PASS recall 4
+PASS new stage and lamp saved
+PLAYER FAILURES 0

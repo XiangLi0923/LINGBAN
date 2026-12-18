@@ -19,3 +19,11 @@ Copy-Item -LiteralPath 'PLAY.txt' -Destination $dest
 $archive="builds\$OutputName\Lingban-Desktop.zip"
 Compress-Archive -LiteralPath $dest -DestinationPath $archive
 Get-FileHash $archive
+$installerSource=Join-Path $PSScriptRoot 'installer\Installer.cs'
+Push-Location -LiteralPath (Split-Path -Parent $dest)
+try {
+    & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /codepage:65001 /reference:System.IO.Compression.dll /resource:Lingban-Desktop.zip,LingbanPackage /out:Lingban-Setup.exe $installerSource
+    if ($LASTEXITCODE -ne 0) { throw 'Installer compile failed' }
+    Get-FileHash Lingban-Setup.exe
+}
+finally { Pop-Location }

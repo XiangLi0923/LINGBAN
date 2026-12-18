@@ -31,10 +31,12 @@ func tap(k):
 func tick(n):
 	scene.manual_time+=n
 	scene._advance(scene.manual_time)
-func key(code):
+func key(code, repeat=false, reverse=false):
 	var ev=InputEventKey.new()
 	ev.keycode=code
 	ev.pressed=true
+	ev.echo=repeat
+	ev.shift_pressed=reverse
 	root.push_input(ev,true)
 	await process_frame
 func run():
@@ -49,14 +51,21 @@ func run():
 	await tap("pet")
 	await tap("close")
 	await tap("pet")
+	await key(KEY_TAB)
+	await key(KEY_TAB,false,true)
+	await key(KEY_ENTER)
+	check(ui.entry.has_focus(),"keyboard can return to the name field after tabbing out")
+	if ui.panel!="name": await tap("pet")
 	await tap("fur2")
 	await tap("fur0")
 	await tap("adopt")
 	await snap("home")
 	check(ui.zones.has_all(["pet","hook","care","play","food","garden","square","book","home","travel","ferry","sound","motion","games","desktop"]),"home connects")
+	var original_sound=scene.chimes.enabled
 	await tap("sound")
-	check(scene.chimes.enabled,"sound on")
+	check(scene.chimes.enabled!=original_sound,"sound changes from its startup setting")
 	await tap("sound")
+	check(scene.chimes.enabled==original_sound,"sound restores its startup setting")
 	await tap("care")
 	await snap("care")
 	await tap("stroke")
@@ -86,6 +95,9 @@ func run():
 	await snap("five")
 	await key(KEY_LEFT)
 	check(ui.round_id>=0 and ui.goal.x<640,"keyboard move")
+	var before=ui.goal.x
+	await key(KEY_LEFT,true)
+	check(ui.goal.x<before,"holding arrow keeps moving in star games")
 	await tap("close")
 	await tap("games")
 	await tap("wind")

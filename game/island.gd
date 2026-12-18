@@ -248,7 +248,8 @@ func _notification(what):
 	elif what==NOTIFICATION_APPLICATION_FOCUS_IN: suspended=false
 
 func _input(event):
-	if not visible or suspended or not event is InputEventKey or not event.pressed or event.echo: return
+	if not visible or suspended or not event is InputEventKey or not event.pressed: return
+	if event.echo and (round_id<0 or event.keycode not in [KEY_LEFT,KEY_RIGHT]): return
 	if washing>=0:
 		if event.keycode==KEY_ESCAPE:
 			washing=-1
@@ -262,6 +263,7 @@ func _input(event):
 		return
 	if entry.has_focus() and event.keycode==KEY_TAB:
 		entry.release_focus()
+		cursor="name_input"
 	elif entry.has_focus() and event.keycode!=KEY_ESCAPE: return
 	if event.keycode==KEY_H and room=="home" and panel=="" and round_id<0 and d.created and d.square.home!="":
 		action("port")
@@ -446,6 +448,9 @@ func action(key):
 				panel=""
 				burst(foot-Vector2(0,124))
 				speak("我叫%s！想尝尝草莓果冻。"%d.name)
+		"name_input":
+			entry.grab_focus()
+			entry.select_all()
 		"home","garden","square": change(key)
 		"food": offer_snack()
 		"play","wind":
@@ -656,7 +661,8 @@ func _paint():
 	elif round_id>=0:
 		zones.clear()
 		draw_rect(Rect2(0,0,1280,800),Color("170e332f"))
-		pill("",("风中追光    %d / 15    连击 %d"%[hits,streak] if wind else "左右移动鼠标接住星星      %d / 5"%hits),640,54,374)
+		var progress = "%d / %d 颗   已接 %d" % [round_id+1,15 if wind else 5,hits]
+		pill("",progress+("   连击 %d"%streak if wind else "   鼠标或方向键"),640,54,432)
 		pill("close","结束",1190,54,108)
 		if wind:
 			var landing=targets[round_id]+sin((1.54-round_id*.046)*3.2+round_id)*106
@@ -911,11 +917,12 @@ func overlay():
 			text("45 秒后回来，关掉游戏也能完成这一次。",857,677,15,INK)
 	else:
 		box(Rect2(350,132,580,542),PAPER,GOLD,24)
-		pill("close","放下",856,180,99)
+		pill("close","返回" if panel in ["name","score"] else "放下",856,180,99)
 		if panel=="friend": gift(5,Vector2(640,355),176)
 		else: actor(Vector2(640,344),5 if panel!="score" or hits<4 else 2,209)
 		if panel=="name":
 			text("以后，你想怎么叫我？",640,392,32,INK,526,true)
+			zones.name_input=Rect2(entry.position,entry.size)
 			for i in 5:
 				var p=Vector2(516+62*i,551)
 				draw_circle(p,22,INK if fur==i else Color("d9b686"))
