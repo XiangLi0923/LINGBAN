@@ -34,7 +34,12 @@ func begin() -> void:
 	host.ui.margin.visible = true
 	host._refresh()
 	if not host.game.data.created:
-		host.ui.name_input.grab_focus()
+		# Nested scroll containers need their first layout before focus tracking.
+		enter.disabled = true
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if is_instance_valid(host) and not host.game.data.created and host.ui.name_input.is_visible_in_tree():
+			host.ui.name_input.grab_focus()
 	else:
 		host.ui.tab_home.grab_focus()
 	queue_free()
