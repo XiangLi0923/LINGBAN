@@ -1,5 +1,7 @@
 # 灵伴 · Windows 桌面陪伴
 
+[GitHub 版本与下载](https://github.com/XiangLi0923/LINGBAN/releases) · [设计与游戏迭代](docs/iteration/README.md)
+
 ## 现在试玩 · 桌角与浮光岛
 
 1. 双击 [新版 Lingban.exe](builds/workmate/lingban-harbor/Lingban.exe)。要换目录就把 [整包](builds/workmate/Lingban-Desktop.zip) 解压到新的可写文件夹。保留原包。进岛起名前可选「带回旧伙伴」导入旧档。
